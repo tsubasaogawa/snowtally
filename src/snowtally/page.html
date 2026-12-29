@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>札幌の累計降雪量 平年と今冬</title>
+<meta name="description" content="札幌の今冬の累計降雪量を平年と比べるページ。気象庁の観測値を毎日取り込んでいる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --blue-200: #c5d7fb;
+  --blue-500: #4979f5;
+  --blue-900: #0017c1;
+  --blue-1000: #00118f;
+  --blue-1200: #000060;
+  --orange-800: #c74700;
+  --orange-1000: #8b3200;
+  --magenta-1000: #6c006c;
+  --yellow-300: #ffd43d;
+  --white: #ffffff;
+  --black: #000000;
+  --gray-50: #f2f2f2;
+  --gray-200: #cccccc;
+  --gray-600: #666666;
+  --gray-700: #4d4d4d;
+  --gray-800: #333333;
+  --winter: var(--blue-500);
+  --normal: var(--orange-1000);
+  --sans: "Noto Sans JP", -apple-system, BlinkMacSystemFont, sans-serif;
+  --s1: calc(8 / 16 * 1rem);
+  --s2: calc(16 / 16 * 1rem);
+  --s3: calc(24 / 16 * 1rem);
+  --s4: calc(40 / 16 * 1rem);
+  --s5: calc(64 / 16 * 1rem);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--white); color: var(--gray-800); font-family: var(--sans);
+  font-size: calc(17 / 16 * 1rem); font-weight: 400; line-height: 1.7; letter-spacing: 0.02em;
+}
+main { max-width: calc(1024 / 16 * 1rem); margin: 0 auto; padding: var(--s3) var(--s2) var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
+p { margin: 0; }
+
+.dads-heading { margin: 0; font-weight: 700; }
+.dads-heading[data-size="36"] { font-size: calc(28 / 16 * 1rem); line-height: 1.5; letter-spacing: 0.01em; }
+.dads-heading span { display: inline-block; }
+.dads-heading[data-size="24"] { font-size: calc(20 / 16 * 1rem); line-height: 1.5; letter-spacing: 0.02em; }
+.lead { margin-top: var(--s1); color: var(--gray-700); max-width: 40em; }
+
+.figures { margin: 0; max-width: calc(480 / 16 * 1rem); border-top: 1px solid var(--gray-600); }
+.figures div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); padding: var(--s1) 0; border-bottom: 1px solid var(--gray-200); }
+.figures dt { display: flex; align-items: center; gap: var(--s1); }
+.figures dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.notes { margin: 0; padding-left: 1.5em; max-width: 44em; }
+.key { flex: none; display: inline-block; width: calc(24 / 16 * 1rem); height: 0; border-top: 3px solid var(--winter); }
+.key.n { border-top-color: var(--normal); border-top-style: dashed; }
+
+section { display: flex; flex-direction: column; gap: var(--s2); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+.legend { display: flex; gap: var(--s3); font-size: calc(16 / 16 * 1rem); }
+.legend span { display: inline-flex; align-items: center; gap: var(--s1); }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); flex: 1 1 100%; min-width: 0; }
+.ctl label { font-size: calc(16 / 16 * 1rem); font-weight: 700; white-space: nowrap; }
+.ctl input[type=range] { flex: 1 1 calc(160 / 16 * 1rem); min-width: 0; height: calc(44 / 16 * 1rem); margin: 0; accent-color: var(--blue-900); cursor: pointer; }
+.ctl output { font-size: calc(16 / 16 * 1rem); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 3.5em; }
+
+.dads-button {
+  font: inherit; font-size: calc(16 / 16 * 1rem); font-weight: 700; line-height: 1; letter-spacing: 0.02em;
+  min-width: calc(96 / 16 * 1rem); min-height: calc(48 / 16 * 1rem); padding: calc(8 / 16 * 1rem) calc(16 / 16 * 1rem);
+  border-radius: calc(8 / 16 * 1rem); border: 1px solid currentcolor; background: var(--white); color: var(--blue-900); cursor: pointer;
+}
+.dads-button:active { color: var(--blue-1200); }
+.dads-button:focus-visible, .ctl input[type=range]:focus-visible {
+  outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300);
+}
+
+.plot { position: relative; }
+svg { display: block; width: 100%; }
+svg text { font-family: var(--sans); fill: var(--gray-700); font-size: 14px; letter-spacing: 0; }
+svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order: stroke; stroke: var(--white); stroke-width: 4px; stroke-linejoin: round; }
+.tip {
+  position: absolute; pointer-events: none; background: var(--white); color: var(--gray-800); border: 1px solid var(--gray-600);
+  border-radius: calc(8 / 16 * 1rem); padding: var(--s1) var(--s2);
+  font-size: calc(14 / 16 * 1rem); line-height: 1.7; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.tip b { display: block; }
+.tip .key { width: calc(16 / 16 * 1rem); margin-right: var(--s1); vertical-align: middle; }
+
+.scroll { overflow-x: auto; }
+.dads-table { border-collapse: collapse; width: 100%; font-size: calc(16 / 16 * 1rem); font-variant-numeric: tabular-nums; }
+.dads-table th, .dads-table td { padding: var(--s1) var(--s2); text-align: right; white-space: nowrap; border-bottom: 1px solid var(--gray-200); }
+.dads-table th:first-child, .dads-table td:first-child { text-align: left; }
+.dads-table thead th { font-weight: 700; background: var(--gray-50); border-bottom: 1px solid var(--gray-600); }
+
+.dads-link:any-link { color: var(--blue-1000); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.dads-link:visited { color: var(--magenta-1000); }
+.dads-link:active { color: var(--orange-800); }
+.dads-link:focus-visible { outline: 4px solid var(--black); outline-offset: 2px; background-color: var(--yellow-300); }
+.dads-link svg { display: inline-block; width: 1em; height: 1em; margin-left: 0.2em; vertical-align: -0.12em; }
+
+@media (hover: hover) {
+  .dads-button:hover { color: var(--blue-1000); background: var(--blue-200); }
+  .dads-link:hover { text-decoration-thickness: 3px; }
+}
+@media (min-width: 48rem) {
+  main { padding: var(--s4) calc(32 / 16 * 1rem) var(--s5); }
+  .dads-heading[data-size="36"] { font-size: calc(36 / 16 * 1rem); line-height: 1.4; }
+  .dads-heading[data-size="24"] { font-size: calc(24 / 16 * 1rem); }
+  .ctl { flex: 1 1 calc(420 / 16 * 1rem); justify-content: flex-end; }
+}
+@media (forced-colors: active) {
+  .key { border-top-color: CanvasText; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 class="dads-heading" data-size="36"><span>札幌の累計降雪量</span> <span>平年と今冬</span></h1>
+    <p class="lead" id="lead"></p>
+  </header>
+
+  <section>
+    <h2 class="dads-heading" data-size="24">累計降雪量の推移</h2>
+    <div class="bar">
+      <div class="legend"><span><i class="key"></i>今冬</span><span><i class="key n"></i>平年</span></div>
+      <div class="ctl" id="ctl">
+        <button type="button" class="dads-button" id="play">最初から再生</button>
+        <label for="day">表示する日</label>
+        <input type="range" id="day" min="0" max="0" value="0" step="1">
+        <output id="dayOut" for="day"></output>
+      </div>
+    </div>
+    <div class="plot" id="plot">
+      <svg id="chart" role="img"></svg>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+    <dl class="figures" id="figures">
+      <div><dt><i class="key"></i><span><span id="kDate"></span> までの今冬</span></dt><dd><span id="vWinter"></span> cm</dd></div>
+      <div><dt><i class="key n"></i>同じ日までの平年</dt><dd>約 <span id="vNormal"></span> cm</dd></div>
+      <div><dt>平年との差</dt><dd><span id="vDiff"></span> cm</dd></div>
+      <div><dt>平年比</dt><dd id="vRatio"></dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2 class="dads-heading" data-size="24">月別の値</h2>
+    <div class="scroll"><table class="dads-table" id="tbl"></table></div>
+  </section>
+
+  <section>
+    <h2 class="dads-heading" data-size="24">データについて</h2>
+    <ul class="notes">
+      <li>出典は <a class="dads-link" href="https://www.data.jma.go.jp/stats/etrn/index.php">気象庁 過去の気象データ検索<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a> の札幌の値で、毎日取り込んでいる。</li>
+      <li>平年の線は、1991 年から 2020 年の月別平年値を各月の日数で均等に割って足し上げた目安で、日ごとの平年値そのものではない。</li>
+      <li>月別平年値の合計は 477 cm で、気象庁が年の値として示す 479 cm とは端数の丸めで 2 cm ずれる。</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+const DATA = __DATA__;
+const MONTHS = DATA.months.map((m, i) => {
+  const y = DATA.startYear + (m < 10 ? 1 : 0);
+  return { name: m + ' 月', y, m, days: new Date(y, m, 0).getDate(), normal: DATA.normals[i] };
+});
+const DAILY = DATA.daily;
+const LAST = DAILY.length - 1;
+const HAS_WINTER = LAST >= 0;
+
+const days = [];
+let accN = 0;
+MONTHS.forEach((mo, mi) => {
+  for (let d = 1; d <= mo.days; d++) days.push({ mi, d, normal: accN + mo.normal * d / mo.days });
+  accN += mo.normal;
+});
+let accW = 0;
+days.forEach((p, i) => { if (i <= LAST) { accW += DAILY[i]; p.winter = accW; } });
+const TOTAL = days.length, NORMAL_TOTAL = accN;
+const YMAX = Math.max(500, Math.ceil(Math.max(NORMAL_TOTAL, accW) / 100) * 100);
+
+const NS = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+const svg = $('chart'), plot = $('plot'), tip = $('tip'), slider = $('day');
+const md = p => MONTHS[p.mi].m + '/' + String(p.d).padStart(2, '0');
+const ymd = p => MONTHS[p.mi].y + '/' + String(MONTHS[p.mi].m).padStart(2, '0') + '/' + String(p.d).padStart(2, '0');
+
+if (HAS_WINTER) {
+  const p = days[LAST], diff = Math.round(p.winter - p.normal);
+  const versus = diff > 0 ? '平年より ' + diff + ' cm 多い' : diff < 0 ? '平年より ' + -diff + ' cm 少ない' : '平年と同じである';
+  $('lead').textContent = ymd(p) + ' までの今冬の累計降雪量は ' + p.winter + ' cm で、同じ日までの' + versus
+    + '。平年はひと冬で ' + NORMAL_TOTAL + ' cm 降るので、今冬はその ' + Math.round(p.winter / NORMAL_TOTAL * 100) + '% まで来ている。';
+  svg.setAttribute('aria-label', '札幌の累計降雪量の折れ線グラフ。今冬は ' + ymd(p) + ' までで ' + p.winter + ' cm、同じ日までの平年は約 '
+    + Math.round(p.normal) + ' cm、平年のひと冬の合計は ' + NORMAL_TOTAL + ' cm');
+  slider.max = LAST;
+  slider.value = LAST;
+} else {
+  $('lead').textContent = '今冬の観測値はまだ取り込まれていない。平年はひと冬で ' + NORMAL_TOTAL + ' cm 降る。';
+  svg.setAttribute('aria-label', '札幌の累計降雪量の折れ線グラフ。平年のひと冬の合計は ' + NORMAL_TOTAL + ' cm');
+  $('ctl').hidden = true;
+  $('figures').hidden = true;
+}
+
+let G = null, current = LAST;
+function build() {
+  const W = Math.max(300, plot.clientWidth), H = Math.round(Math.max(300, Math.min(460, W * 0.5)));
+  const M = { l: 48, r: 20, t: 34, b: 40 };
+  const x = i => M.l + (W - M.l - M.r) * i / (TOTAL - 1);
+  const y = v => H - M.b - (H - M.t - M.b) * v / YMAX;
+  svg.replaceChildren();
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  svg.setAttribute('height', H);
+  const el = (tag, attrs, text) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    svg.appendChild(e);
+    return e;
+  };
+  const path = (n, key) => { let s = ''; for (let i = 0; i <= n; i++) s += (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(days[i][key]).toFixed(1); return s; };
+  for (let v = 0; v <= YMAX; v += 100) {
+    el('line', { x1: M.l, x2: W - M.r, y1: y(v), y2: y(v), stroke: 'var(--gray-200)', 'stroke-width': 1 });
+    el('text', { x: M.l - 8, y: y(v) + 5, 'text-anchor': 'end' }, v);
+  }
+  el('text', { x: M.l - 8, y: 14, 'text-anchor': 'end' }, 'cm');
+  let start = 0;
+  MONTHS.forEach(mo => {
+    el('line', { x1: x(start), x2: x(start), y1: y(0), y2: y(0) + 6, stroke: 'var(--gray-600)', 'stroke-width': 1 });
+    el('text', { x: x(start + (mo.days - 1) / 2), y: H - M.b + 24, 'text-anchor': 'middle' }, mo.name);
+    start += mo.days;
+  });
+  el('line', { x1: M.l, x2: W - M.r, y1: y(0), y2: y(0), stroke: 'var(--gray-600)', 'stroke-width': 1 });
+  el('path', { d: path(TOTAL - 1, 'normal'), fill: 'none', stroke: 'var(--normal)', 'stroke-width': 2, 'stroke-dasharray': '7 5', 'stroke-linejoin': 'round' });
+  el('text', { class: 'lab', x: x(TOTAL - 1), y: y(NORMAL_TOTAL) - 12, 'text-anchor': 'end' }, '平年 ' + NORMAL_TOTAL + ' cm');
+  G = { W, H, M, x, y, path };
+  if (HAS_WINTER) {
+    G.line = el('path', { fill: 'none', stroke: 'var(--winter)', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+    G.dotN = el('circle', { r: 4.5, fill: 'var(--normal)', stroke: 'var(--white)', 'stroke-width': 2 });
+    G.dotW = el('circle', { r: 5.5, fill: 'var(--winter)', stroke: 'var(--white)', 'stroke-width': 2 });
+    G.labW = el('text', { class: 'lab' });
+  }
+  G.cross = el('line', { y1: M.t, y2: y(0), stroke: 'var(--gray-600)', 'stroke-width': 1, visibility: 'hidden' });
+  const hit = el('rect', { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: 'transparent' });
+  hit.addEventListener('pointermove', hover);
+  hit.addEventListener('pointerdown', hover);
+  hit.addEventListener('pointerleave', () => { tip.hidden = true; G.cross.setAttribute('visibility', 'hidden'); });
+  if (HAS_WINTER) show(current);
+}
+
+function show(n) {
+  current = n;
+  const p = days[n], w = p.winter, nm = p.normal, { x, y, path } = G;
+  G.line.setAttribute('d', path(n, 'winter'));
+  G.dotW.setAttribute('cx', x(n)); G.dotW.setAttribute('cy', y(w));
+  G.dotN.setAttribute('cx', x(n)); G.dotN.setAttribute('cy', y(nm));
+  const left = x(n) < G.M.l + 130;
+  G.labW.setAttribute('x', x(n) + (left ? 10 : -10));
+  G.labW.setAttribute('y', y(Math.max(w, nm)) - 14);
+  G.labW.setAttribute('text-anchor', left ? 'start' : 'end');
+  G.labW.textContent = '今冬 ' + w + ' cm';
+  $('kDate').textContent = ymd(p);
+  $('dayOut').textContent = md(p);
+  $('vWinter').textContent = w;
+  $('vNormal').textContent = Math.round(nm);
+  const diff = Math.round(w - nm);
+  $('vDiff').textContent = (diff > 0 ? '+' : '') + diff;
+  $('vRatio').textContent = nm >= 5 ? Math.round(w / nm * 100) + '%' : '-';
+}
+
+function hover(ev) {
+  const { W, M, x } = G, r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) * W / r.width;
+  const i = Math.max(0, Math.min(TOTAL - 1, Math.round((sx - M.l) / (W - M.l - M.r) * (TOTAL - 1))));
+  const p = days[i];
+  G.cross.setAttribute('x1', x(i)); G.cross.setAttribute('x2', x(i)); G.cross.setAttribute('visibility', 'visible');
+  let html = '<b>' + ymd(p) + '</b>';
+  if (p.winter != null) html += '<i class="key"></i>今冬 ' + p.winter + ' cm<br>';
+  html += '<i class="key n"></i>平年 ' + Math.round(p.normal) + ' cm';
+  if (p.winter != null) { const d = Math.round(p.winter - p.normal); html += '<br>差 ' + (d > 0 ? '+' : '') + d + ' cm'; }
+  else html += '<br>今冬は未観測';
+  tip.innerHTML = html; tip.hidden = false;
+  const px = x(i) * r.width / W, flip = px > r.width * .55;
+  tip.style.left = flip ? '' : (px + 12) + 'px';
+  tip.style.right = flip ? (r.width - px + 12) + 'px' : '';
+  tip.style.top = Math.max(0, (ev.clientY - r.top) - 24) + 'px';
+}
+
+let raf = 0;
+function stop() { cancelAnimationFrame(raf); raf = 0; }
+slider.addEventListener('input', () => { stop(); show(+slider.value); });
+$('play').addEventListener('click', () => {
+  stop();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { slider.value = LAST; show(LAST); return; }
+  const t0 = performance.now(), DUR = 6000;
+  const step = now => {
+    const k = Math.min(1, (now - t0) / DUR), n = Math.round(LAST * k);
+    slider.value = n; show(n);
+    raf = k < 1 ? requestAnimationFrame(step) : 0;
+  };
+  raf = requestAnimationFrame(step);
+});
+
+let rows = '<thead><tr><th>月</th><th>平年の月合計</th><th>平年の累計</th><th>今冬の月合計</th><th>今冬の累計</th></tr></thead><tbody>';
+let cn = 0, cw = 0, idx = 0;
+MONTHS.forEach(mo => {
+  cn += mo.normal;
+  const seg = DAILY.slice(idx, idx + mo.days), has = idx <= LAST, part = has && idx + mo.days - 1 > LAST;
+  const mw = seg.reduce((a, b) => a + b, 0);
+  if (has) cw += mw;
+  rows += '<tr><td>' + mo.name + '</td><td>' + mo.normal + ' cm</td><td>' + cn + ' cm</td><td>' + (has ? mw + ' cm' + (part ? ' (' + days[LAST].d + ' 日まで)' : '') : '-') + '</td><td>' + (has ? cw + ' cm' : '-') + '</td></tr>';
+  idx += mo.days;
+});
+$('tbl').innerHTML = rows + '</tbody>';
+
+build();
+let lastW = plot.clientWidth;
+new ResizeObserver(() => { if (plot.clientWidth !== lastW) { lastW = plot.clientWidth; build(); } }).observe(plot);
+</script>
+</body>
+</html>

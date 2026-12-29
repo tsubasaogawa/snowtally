@@ -1,0 +1,65 @@
+import json
+from datetime import date
+
+import pytest
+
+from snowtally import season, web
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [
+        (date(2026, 10, 1), 2026),
+        (date(2026, 12, 29), 2026),
+        (date(2027, 4, 30), 2026),
+        (date(2027, 9, 30), 2026),
+        (date(2027, 10, 1), 2027),
+    ],
+)
+def test_season_start_year(today, expected):
+    assert season.season_start_year(today) == expected
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [
+        (date(2026, 10, 1), [(2026, 10)]),
+        (date(2026, 12, 29), [(2026, 11), (2026, 12)]),
+        (date(2027, 1, 1), [(2026, 12), (2027, 1)]),
+        (date(2027, 5, 1), [(2027, 4)]),
+        (date(2027, 6, 15), []),
+    ],
+)
+def test_months_to_fetch(today, expected):
+    assert season.months_to_fetch(today) == expected
+
+
+def test_months_to_fetch_backfill_starts_from_october():
+    assert season.months_to_fetch(date(2026, 12, 29), backfill=True) == [
+        (2026, 10),
+        (2026, 11),
+        (2026, 12),
+    ]
+
+
+def test_daily_series_fills_gaps_with_zero():
+    snowfall = {date(2026, 10, 1): 0, date(2026, 10, 3): 5}
+
+    assert season.daily_series(2026, snowfall) == [0, 0, 5]
+
+
+def test_daily_series_is_empty_without_observations():
+    assert season.daily_series(2026, {}) == []
+
+
+def test_render_embeds_data_as_json():
+    page = web.render(2026, [0, 0, 5])
+
+    assert "__DATA__" not in page
+    embedded = page.split("const DATA = ", 1)[1].split(";\n", 1)[0]
+    assert json.loads(embedded) == {
+        "startYear": 2026,
+        "months": [10, 11, 12, 1, 2, 3, 4],
+        "normals": [1, 30, 113, 137, 116, 74, 6],
+        "daily": [0, 0, 5],
+    }

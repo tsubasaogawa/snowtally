@@ -1,0 +1,13 @@
+[project]
+name = "snowtally"
+version = "0.1.0"
+description = "札幌の今冬の累計降雪量を平年と比べるページ"
+requires-python = ">=3.14"
+dependencies = []
+
+[dependency-groups]
+dev = ["boto3", "pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
