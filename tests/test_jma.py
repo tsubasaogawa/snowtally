@@ -27,21 +27,19 @@ def test_october_page_without_snow_is_all_zero():
 
 
 def test_row_count_must_match_days_in_month():
-    with pytest.raises(jma.PageFormatError):
+    with pytest.raises(ValueError):
         jma.parse_daily_snowfall(read("daily_2026_12.html"), 2026, 11)
 
 
-def test_page_without_snowfall_header_is_rejected():
-    page = read("daily_2026_12.html").replace("降雪", "")
-
-    with pytest.raises(jma.PageFormatError):
-        jma.parse_daily_snowfall(page, 2026, 12)
+def test_page_of_month_not_yet_started_is_rejected():
+    with pytest.raises(ValueError):
+        jma.parse_daily_snowfall(read("daily_2027_01_not_started.html"), 2027, 1)
 
 
 def test_row_with_unexpected_cell_count_is_rejected():
     page = read("daily_2026_12.html").replace("<td class=\"data_0_0\">1008.1</td>", "")
 
-    with pytest.raises(jma.PageFormatError):
+    with pytest.raises(ValueError):
         jma.parse_daily_snowfall(page, 2026, 12)
 
 
@@ -55,5 +53,5 @@ def test_parse_value(text, expected):
 
 @pytest.mark.parametrize("text", ["abc", "1.5", "-3"])
 def test_parse_value_rejects_unknown_text(text):
-    with pytest.raises(jma.PageFormatError):
+    with pytest.raises(ValueError):
         jma._parse_value(text)

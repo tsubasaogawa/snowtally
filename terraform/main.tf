@@ -1,35 +1,33 @@
 locals {
   name = "snowtally"
+}
 
-  functions = {
-    web = {
-      handler          = "snowtally.web.handler"
-      timeout          = 10
-      dynamodb_actions = ["dynamodb:Query"]
+resource "aws_s3_bucket" "site" {
+  bucket_prefix = "${local.name}-"
+  force_destroy = true
+}
+
+data "aws_iam_policy_document" "site" {
+  statement {
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.site.arn}/*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
     }
-    fetcher = {
-      handler          = "snowtally.fetcher.handler"
-      timeout          = 60
-      dynamodb_actions = ["dynamodb:BatchWriteItem", "dynamodb:PutItem"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.this.arn]
     }
   }
 }
 
-resource "aws_dynamodb_table" "snowfall" {
-  name         = local.name
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "station"
-  range_key    = "date"
-
-  attribute {
-    name = "station"
-    type = "S"
-  }
-
-  attribute {
-    name = "date"
-    type = "S"
-  }
+resource "aws_s3_bucket_policy" "site" {
+  bucket = aws_s3_bucket.site.id
+  policy = data.aws_iam_policy_document.site.json
 }
 
 data "archive_file" "lambda" {
@@ -51,83 +49,58 @@ data "aws_iam_policy_document" "lambda_assume" {
 }
 
 data "aws_iam_policy_document" "lambda" {
-  for_each = local.functions
-
   statement {
-    actions   = each.value.dynamodb_actions
-    resources = [aws_dynamodb_table.snowfall.arn]
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.site.arn}/index.html"]
   }
 
   statement {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.lambda[each.key].arn}:*"]
+    resources = ["${aws_cloudwatch_log_group.lambda.arn}:*"]
   }
 }
 
 resource "aws_cloudwatch_log_group" "lambda" {
-  for_each = local.functions
-
-  name              = "/aws/lambda/${local.name}-${each.key}"
+  name              = "/aws/lambda/${local.name}"
   retention_in_days = 30
 }
 
 resource "aws_iam_role" "lambda" {
-  for_each = local.functions
-
-  name               = "${local.name}-${each.key}"
+  name               = local.name
   assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
 }
 
 resource "aws_iam_role_policy" "lambda" {
-  for_each = local.functions
-
-  name   = "${local.name}-${each.key}"
-  role   = aws_iam_role.lambda[each.key].id
-  policy = data.aws_iam_policy_document.lambda[each.key].json
+  name   = local.name
+  role   = aws_iam_role.lambda.id
+  policy = data.aws_iam_policy_document.lambda.json
 }
 
 resource "aws_lambda_function" "this" {
-  for_each = local.functions
-
-  function_name    = "${local.name}-${each.key}"
-  role             = aws_iam_role.lambda[each.key].arn
+  function_name    = local.name
+  role             = aws_iam_role.lambda.arn
   runtime          = "python3.14"
-  handler          = each.value.handler
-  timeout          = each.value.timeout
+  handler          = "snowtally.fetcher.handler"
+  timeout          = 180
   memory_size      = 256
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256
 
   environment {
     variables = {
-      TABLE_NAME = aws_dynamodb_table.snowfall.name
+      BUCKET_NAME = aws_s3_bucket.site.bucket
     }
   }
 
   logging_config {
     log_format = "Text"
-    log_group  = aws_cloudwatch_log_group.lambda[each.key].name
+    log_group  = aws_cloudwatch_log_group.lambda.name
   }
 }
 
-resource "aws_lambda_function_url" "web" {
-  function_name      = aws_lambda_function.this["web"].function_name
-  authorization_type = "AWS_IAM"
-}
-
-resource "aws_lambda_permission" "cloudfront" {
-  for_each = toset(["lambda:InvokeFunctionUrl", "lambda:InvokeFunction"])
-
-  statement_id  = "AllowCloudFront${split(":", each.key)[1]}"
-  action        = each.key
-  function_name = aws_lambda_function.this["web"].function_name
-  principal     = "cloudfront.amazonaws.com"
-  source_arn    = aws_cloudfront_distribution.this.arn
-}
-
-resource "aws_cloudfront_origin_access_control" "web" {
-  name                              = "${local.name}-web"
-  origin_access_control_origin_type = "lambda"
+resource "aws_cloudfront_origin_access_control" "site" {
+  name                              = local.name
+  origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
 }
@@ -153,26 +126,20 @@ resource "aws_wafv2_web_acl" "this" {
 }
 
 resource "aws_cloudfront_distribution" "this" {
-  enabled      = true
-  comment      = local.name
-  http_version = "http2and3"
-  web_acl_id   = aws_wafv2_web_acl.this.arn
+  enabled             = true
+  comment             = local.name
+  http_version        = "http2and3"
+  default_root_object = "index.html"
+  web_acl_id          = aws_wafv2_web_acl.this.arn
 
   origin {
-    origin_id                = "web"
-    domain_name              = trimsuffix(trimprefix(aws_lambda_function_url.web.function_url, "https://"), "/")
-    origin_access_control_id = aws_cloudfront_origin_access_control.web.id
-
-    custom_origin_config {
-      http_port              = 80
-      https_port             = 443
-      origin_protocol_policy = "https-only"
-      origin_ssl_protocols   = ["TLSv1.2"]
-    }
+    origin_id                = "site"
+    domain_name              = aws_s3_bucket.site.bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.site.id
   }
 
   default_cache_behavior {
-    target_origin_id       = "web"
+    target_origin_id       = "site"
     viewer_protocol_policy = "redirect-to-https"
     allowed_methods        = ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
@@ -211,7 +178,7 @@ data "aws_iam_policy_document" "scheduler_assume" {
 data "aws_iam_policy_document" "scheduler" {
   statement {
     actions   = ["lambda:InvokeFunction"]
-    resources = [aws_lambda_function.this["fetcher"].arn]
+    resources = [aws_lambda_function.this.arn]
   }
 }
 
@@ -228,7 +195,7 @@ resource "aws_iam_role_policy" "scheduler" {
 
 resource "aws_scheduler_schedule" "fetch" {
   name                         = "${local.name}-fetch"
-  schedule_expression          = "cron(10 6,12 * * ? *)"
+  schedule_expression          = "cron(10 12 * 1-5,10-12 ? *)"
   schedule_expression_timezone = "Asia/Tokyo"
 
   flexible_time_window {
@@ -236,7 +203,7 @@ resource "aws_scheduler_schedule" "fetch" {
   }
 
   target {
-    arn      = aws_lambda_function.this["fetcher"].arn
+    arn      = aws_lambda_function.this.arn
     role_arn = aws_iam_role.scheduler.arn
     input    = jsonencode({})
   }
@@ -256,10 +223,10 @@ resource "aws_sns_topic_subscription" "alert" {
   endpoint  = var.alert_email
 }
 
-resource "aws_cloudwatch_metric_alarm" "fetcher_errors" {
+resource "aws_cloudwatch_metric_alarm" "errors" {
   count = var.alert_email == null ? 0 : 1
 
-  alarm_name          = "${local.name}-fetcher-errors"
+  alarm_name          = "${local.name}-errors"
   namespace           = "AWS/Lambda"
   metric_name         = "Errors"
   statistic           = "Sum"
@@ -271,6 +238,6 @@ resource "aws_cloudwatch_metric_alarm" "fetcher_errors" {
   alarm_actions       = [aws_sns_topic.alert[0].arn]
 
   dimensions = {
-    FunctionName = aws_lambda_function.this["fetcher"].function_name
+    FunctionName = aws_lambda_function.this.function_name
   }
 }

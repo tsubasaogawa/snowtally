@@ -8,27 +8,27 @@
 
 | 部品 | 役割 |
 | --- | --- |
-| EventBridge Scheduler | 毎日 06:10 と 12:10 に取得用の Lambda を起動する |
-| Lambda `snowtally-fetcher` | 気象庁の今月と先月のページを読み、日別の降雪量を DynamoDB に書く |
-| DynamoDB `snowtally` | キーは `station` と `date`。値は `snowfall_cm` |
-| Lambda `snowtally-web` | DynamoDB から今冬の値を読み、ページに埋め込んで返す |
-| CloudFront | Free プランで関数 URL の前に立ち、ページを 10 分キャッシュする |
+| EventBridge Scheduler | 10 月から 5 月の毎日 12:10 に Lambda を起動する |
+| Lambda `snowtally` | 気象庁から冬の初めから前日の月までのページを読み、完成したページを S3 に置く |
+| S3 | `index.html` を 1 つ持つ。非公開で、CloudFront からだけ読める |
+| CloudFront | Free プランで S3 の前に立ち、ページを 10 分キャッシュする |
 | WAF | Free プランへの加入に Web ACL が必須のため置く。ルールは空である |
+
+データベースは持たない。Lambda は起動のたびに気象庁から取り直してページを作り直す。そのため、気象庁が値を訂正しても次の起動で反映される。取得か読み取りが途中で失敗したときは S3 に置かず、前のページが残る。
 
 Lambda のコードは標準ライブラリと boto3 だけで動く。平年値は 1991 年から 2020 年の月別値で、`src/snowtally/season.py` に定数で持つ。
 
-5 月から 9 月は、終わった直前の冬をそのまま出す。10/01 に次の冬へ切り替わる。
+6 月から 9 月はスケジュールが動かず、5 月に作った最後のページが残る。10/01 に次の冬へ切り替わる。
 
 ## 手元で動かす
 
-DynamoDB Local を 8001 番で立て、気象庁から今冬の分を取り込んでページを出す。
+気象庁から今冬の分を取得し、ページをファイルに書き出す。AWS には触れない。
 
 ```bash
-docker run --rm -d --name snowtally-ddb -p 8001:8000 amazon/dynamodb-local
-uv run python scripts/local_server.py --fetch
+PYTHONPATH=src uv run python -m snowtally.fetcher > /tmp/snowtally.html
 ```
 
-http://localhost:8000/ を開く。`--fetch` を外すと、取り込みをせずに起動する。このスクリプトは接続先を DynamoDB Local に固定し、`AWS_PROFILE` を外すため、実際の AWS アカウントには触れない。
+書き出したファイルをブラウザで開く。
 
 ## テスト
 
@@ -49,29 +49,29 @@ cd terraform
 export AWS_PROFILE=デプロイ先のプロファイル名
 terraform init
 terraform apply
-aws lambda invoke --function-name snowtally-fetcher --cli-binary-format raw-in-base64-out --payload '{"backfill": true}' /dev/stdout
+aws lambda invoke --function-name snowtally /dev/stdout
 ```
 
-最後のコマンドは初回だけ流す。冬の初めから今月までを取り込む。流さない場合、取り込まれるのは今月と先月だけである。
+最後のコマンドは最初のページを作る。apply の直後は S3 が空で、ページは 403 になる。流さない場合は、次のスケジュールの起動まで 403 のままである。6 月から 9 月にデプロイしたときはスケジュールが動かないので、必ず流す。
 
-取得の失敗をメールで受けるには、`-var alert_email=...` を付けて apply する。
+失敗をメールで受けるには、`-var alert_email=...` を付けて apply する。
 
 ## デプロイのときに確かめること
 
-次の点は公式ドキュメントに記載が無いか、apply しないと分からない。
+次の点は apply しないと分からない。
 
-- Free プランのディストリビューションで、Lambda 関数 URL をオリジンにできるか
 - AWS の無料利用枠のアカウントは定額プランを使えない、という記述がドキュメントにある。デプロイ先のアカウントが該当しないか
 - デプロイ先のリージョンで、Lambda のランタイム `python3.14` を使えるか
 - Lambda から気象庁のページを取得できるか。取得を試したのは手元の WSL からだけである
+- スケジュールの式 `cron(10 12 * 1-5,10-12 ? *)` が受け付けられるか。月の欄に範囲と列挙を並べる書き方は文法に合うが、同じ例はドキュメントに無い
 - apply の後、出力の `pricing_plan_status` が `ACTIVE` になるか
 
 独自ドメインを付けず、マネージドのキャッシュポリシー CachingOptimized で Free プランに加入する形は、CloudFormation の公式の例と同じである。
 
-Free プランではアクセスログを取れず、独自のキャッシュポリシーも作れない。そのため、キャッシュの長さは Lambda が返す `Cache-Control` で決めている。
+Free プランではアクセスログを取れず、独自のキャッシュポリシーも作れない。そのため、キャッシュの長さは S3 のオブジェクトに付ける `Cache-Control` で決めている。
 
 ## 費用
 
-CloudFront と WAF が無料になるのは、Free プランに加入できたときだけである。加入の apply が失敗したとき、または `pricing_plan_status` が `ACTIVE` にならないときは、ディストリビューションと Web ACL が従量課金のまま残る。そのときは `terraform destroy` で消す。
+CloudFront と WAF が無料になるのは、Free プランに加入できたときだけである。加入の apply が失敗したとき、または `pricing_plan_status` が `ACTIVE` にならないときは、ディストリビューションと Web ACL が従量課金のまま残る。そのときは `terraform destroy` で消す。バケットの中身は作り直せるページだけなので、destroy は中身ごと消す設定にしてある。
 
-DynamoDB はオンデマンドで、書き込みは 1 日に 120 件ほどである。この分の費用は月に 1 円に届かない見込みだが、無料ではない。
+残りは、1 日 1 回の Lambda の実行と、数十 KB のファイル 1 つ分の S3 である。

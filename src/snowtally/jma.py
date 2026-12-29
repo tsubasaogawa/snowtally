@@ -14,10 +14,6 @@ SNOWFALL_TOTAL_INDEX = 17
 TIMEOUT_SECONDS = 20
 
 
-class PageFormatError(Exception):
-    """ページの作りが想定と違うときに投げる"""
-
-
 def fetch_daily_page(prec_no, block_no, year, month):
     url = DAILY_URL.format(prec_no=prec_no, block_no=block_no, year=year, month=month)
     with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
@@ -26,9 +22,6 @@ def fetch_daily_page(prec_no, block_no, year, month):
 
 def parse_daily_snowfall(page, year, month):
     """日から降雪量 cm への dict を返す。観測値がまだ無い日と欠測の日は含めない"""
-    if "降雪" not in page:
-        raise PageFormatError("降雪の列が見つからない")
-
     snowfall = {}
     days_seen = 0
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S):
@@ -39,7 +32,7 @@ def parse_daily_snowfall(page, year, month):
         if not cells or not cells[0].isdigit():
             continue
         if len(cells) != CELLS_PER_ROW:
-            raise PageFormatError(f"{cells[0]} 日の行が {len(cells)} 列ある")
+            raise ValueError(f"{cells[0]} 日の行が {len(cells)} 列ある")
         days_seen += 1
         value = _parse_value(cells[SNOWFALL_TOTAL_INDEX])
         if value is not None:
@@ -47,7 +40,7 @@ def parse_daily_snowfall(page, year, month):
 
     days_in_month = monthrange(year, month)[1]
     if days_seen != days_in_month:
-        raise PageFormatError(f"日の行が {days_seen} 行ある。{year}/{month:02d} は {days_in_month} 日ある")
+        raise ValueError(f"日の行が {days_seen} 行ある。{year}/{month:02d} は {days_in_month} 日ある")
     return snowfall
 
 
@@ -61,5 +54,5 @@ def _parse_value(text):
         return None
     matched = re.fullmatch(r"(--|\d+)\s*[)\]]?", text)
     if not matched:
-        raise PageFormatError(f"降雪量として読めない値: {text!r}")
+        raise ValueError(f"降雪量として読めない値: {text!r}")
     return 0 if matched.group(1) == "--" else int(matched.group(1))

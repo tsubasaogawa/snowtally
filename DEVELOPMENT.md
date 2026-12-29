@@ -7,7 +7,6 @@ snowtally のコードを直すときに読む。何をするアプリかと、�
 | 道具 | 用途 |
 | --- | --- |
 | uv | Python と依存の管理。Python 3.14 以上を自動で用意する |
-| Docker | 手元の DynamoDB Local |
 | Terraform 1.16 以上 | デプロイ定義の検査とデプロイ |
 | Chrome か chrome-headless-shell | 画面のスクリーンショット |
 
@@ -17,34 +16,33 @@ snowtally のコードを直すときに読む。何をするアプリかと、�
 src/snowtally/
   jma.py        気象庁のページの取得と、降雪量の読み取り
   season.py     冬の範囲、取得する月、日別の系列。地点と平年値の定数
-  store.py      DynamoDB の読み書き
-  fetcher.py    取得用 Lambda のハンドラ
-  web.py        表示用 Lambda のハンドラ
+  fetcher.py    ページの組み立てと、S3 に置く Lambda のハンドラ
   page.html     ページのテンプレート
 tests/          pytest と、気象庁のページを保存した fixtures
-scripts/        手元で動かすためのサーバー
 terraform/      デプロイ定義
 ```
 
-`jma.py` の読み取りと `season.py` は、通信も DynamoDB も使わない関数だけでできている。ロジックを足すときはこの 2 つに置き、ハンドラは呼び出すだけにする。そうするとテストが fixtures と日付だけで書ける。
+`jma.py` の読み取りと `season.py` は、通信を使わない関数だけでできている。ロジックを足すときはこの 2 つに置き、`fetcher.py` は呼び出すだけにする。そうするとテストが fixtures と日付だけで書ける。
 
 ## データの流れ
 
-1. `fetcher.handler` が `season.months_to_fetch` で今月と先月を決める
+1. `fetcher.build_page` が `season.months_to_fetch` で、冬の初めから前日の月までの月を決める。前日を基準にするのは、月の 1 日にはその月の表がまだ無く、取りに行くと読み取りが止まるためである
 2. `jma.fetch_daily_page` で月ごとのページを取得し、`jma.parse_daily_snowfall` で日ごとの降雪量にする
-3. `store.put_snowfall` が `station`、`date`、`snowfall_cm` の項目として書く
-4. `web.handler` が今冬の範囲を `store.query_snowfall` で読み、`season.daily_series` で 10/01 からの配列にする
-5. `web.render` が `page.html` の `__DATA__` を JSON に置き換えて返す
+3. `season.daily_series` が 10/01 からの配列にする
+4. `fetcher.render` が `page.html` の `__DATA__` を JSON に置き換える
+5. `fetcher.handler` が、できたページを S3 の `index.html` に置く
 
-集計と描画は `page.html` の JavaScript が行う。サーバー側は日別の値を渡すだけである。
+状態はどこにも持たない。毎回ひと冬ぶんを取り直すので、途中の月だけを取る処理や、前回の値との突き合わせは無い。S3 に置くのは全部の月を読み終えた後の 1 回だけで、途中で失敗すると前のページが残る。
+
+集計と描画は `page.html` の JavaScript が行う。Python は日別の値を渡すだけである。
 
 ## 手元で動かす
 
-起動のコマンドは `README.md` の「手元で動かす」にある。
+```bash
+PYTHONPATH=src uv run python -m snowtally.fetcher > /tmp/snowtally.html
+```
 
-- `scripts/local_server.py` は `page.html` を起動時に読む。`page.html` を直したら、サーバーを起動し直す
-- DynamoDB Local は値をメモリに持つ。コンテナを止めると消えるので、次は `--fetch` を付けて起動する
-- 使うポートは、ページが 8000 番、DynamoDB Local が 8001 番である
+`build_page` だけを呼ぶので、S3 にも AWS の認証情報にも触れない。気象庁へは月の数だけ取りに行く。
 
 ## テスト
 
@@ -52,10 +50,7 @@ terraform/      デプロイ定義
 uv run pytest
 ```
 
-テストが見ているのは、ページの読み取り、冬と月の計算、JSON の埋め込みである。次の 2 つは自動のテストが無く、手元で動かして確かめる。
-
-- `store.py` と 2 つのハンドラの、DynamoDB を通る経路
-- `page.html` の描画と操作
+テストが見ているのは、ページの読み取り、冬と月の計算、JSON の埋め込み、S3 に置くときの引数である。S3 のクライアントは差し替えているので、実際に置けるかは apply しないと分からない。`page.html` の描画と操作には自動のテストが無く、下の手順で見て確かめる。
 
 fixtures は取得した日の内容に依存し、テストはその値を期待している。既存のファイルは上書きせず、新しい月のページを別の名前で足す。
 
@@ -65,26 +60,26 @@ curl -s "https://www.data.jma.go.jp/stats/etrn/view/daily_s1.php?prec_no=14&bloc
 
 ## 画面を確かめる
 
-`page.html` を直したら、手元のサーバーを起動し直し、幅 1280 と 390 でスクリーンショットを撮って見る。`chrome` の部分は、手元の Chrome か chrome-headless-shell のパスに置き換える。
+`page.html` を直したら、ページを書き出し直し、幅 1280 と 390 でスクリーンショットを撮って見る。`chrome` の部分は、手元の Chrome か chrome-headless-shell のパスに置き換える。
 
 ```bash
-chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --window-size=1280,1750 --screenshot=shot-1280.png http://localhost:8000/
-chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --window-size=390,2000 --screenshot=shot-390.png http://localhost:8000/
+chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --window-size=1280,1750 --screenshot=shot-1280.png file:///tmp/snowtally.html
+chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --window-size=390,2000 --screenshot=shot-390.png file:///tmp/snowtally.html
 ```
 
 `--virtual-time-budget` は、Web フォントの読み込みを待つために付ける。
 
-通常の表示のほかに、次の 3 つの場合がある。`web.render` に配列を渡して HTML をファイルに書き出すと、DynamoDB 無しで見られる。
+通常の表示のほかに、次の 3 つの場合がある。`fetcher.render` に配列を渡して HTML をファイルに書き出すと、気象庁へ取りに行かずに見られる。
 
 | 場合 | 渡す値 | 期待する表示 |
 | --- | --- | --- |
-| 観測値が無い | `web.render(2026, [])` | 平年の線だけを出し、操作部と 4 行の数値を隠す |
-| 500 cm を超える | `web.render(2026, [3] * 212)` | 縦軸が 700 cm まで伸びる |
-| うるう年 | `web.render(2027, [3] * 213)` | 最後の日が 2028/04/30 になる |
+| 観測値が無い | `fetcher.render(2026, [])` | 平年の線だけを出し、操作部と 4 行の数値を隠す |
+| 500 cm を超える | `fetcher.render(2026, [3] * 212)` | 縦軸が 700 cm まで伸びる |
+| うるう年 | `fetcher.render(2027, [3] * 213)` | 最後の日が 2028/04/30 になる |
 
 ## 気象庁のページの作りが変わったとき
 
-読み取りは表の列の位置に頼っている。作りが変わると `jma.PageFormatError` で止まり、取得用 Lambda がエラーになる。黙って誤った値を書くことはしない。
+読み取りは表の列の位置に頼っている。作りが変わると `ValueError` で止まり、Lambda がエラーになる。誤った値でページを作り直すことはせず、前のページが残る。
 
 直す手順は次のとおり。
 
@@ -99,7 +94,8 @@ chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --wi
 - **依存を足さない**: Lambda のコードは標準ライブラリと boto3 だけで書く。Terraform が `src` をそのまま zip にするため、ほかのパッケージを import すると Lambda で動かない。足すときは、zip の作り方から変える
 - **コメント**: コードから読み取れることは書かない。理由や外部の仕様は docstring に書く
 - **時刻**: 日付の判定は `season.today_jst` を通し、日本時間で行う。Lambda の時計は UTC である
-- **地点を足すとき**: DynamoDB のキーは既に地点と日付なので、テーブルは変えずに済む。変えるのは `season.py` の定数と、ページへの値の渡し方である
+- **取得の回数**: 1 回の起動で、冬の初めから前日の月までの月の数だけ気象庁へ取りに行く。最大は 7 回である。起動の回数を増やすときは、気象庁への負荷を考える
+- **Lambda のタイムアウト**: 取得 1 回の待ちは 20 秒で、7 回分の 140 秒を超えるよう 180 秒にしてある。片方を変えたら、もう片方も合わせる
 
 ## Terraform
 

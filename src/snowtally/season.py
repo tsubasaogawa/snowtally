@@ -27,18 +27,14 @@ def season_months(start_year):
     return [(start_year if month >= 10 else start_year + 1, month) for month in MONTHS]
 
 
-def season_range(start_year):
-    return date(start_year, 10, 1), date(start_year + 1, 4, 30)
+def months_to_fetch(today):
+    """冬の初めから前日の月までの年月。
 
-
-def months_to_fetch(today, backfill=False):
-    """取得する年月。通常は今月と先月、backfill のときは冬の初めから今月まで"""
-    this_month = (today.year, today.month)
-    months = [ym for ym in season_months(season_start_year(today)) if ym <= this_month]
-    if backfill:
-        return months
-    last_month = (today.year, today.month - 1) if today.month > 1 else (today.year - 1, 12)
-    return [ym for ym in months if ym >= last_month]
+    日別値は翌日に載る。月の 1 日はその月の表がまだ無いことがあるため、前日を基準にする。
+    """
+    yesterday = today - timedelta(days=1)
+    last_month = (yesterday.year, yesterday.month)
+    return [ym for ym in season_months(season_start_year(today)) if ym <= last_month]
 
 
 def daily_series(start_year, snowfall_by_date):
