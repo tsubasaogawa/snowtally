@@ -15,7 +15,7 @@ snowtally のコードを直すときに読む。何をするアプリかと、�
 ```text
 src/snowtally/
   jma.py        気象庁のページの取得と、降雪量の読み取り
-  season.py     冬の範囲、取得する月、日別の系列。地点と平年値の定数
+  season.py     冬の範囲、取得する月、日別の系列。平年値の定数
   fetcher.py    ページの組み立てと、S3 に置く Lambda のハンドラ
   page.html     ページのテンプレート
 tests/          pytest と、気象庁のページを保存した fixtures

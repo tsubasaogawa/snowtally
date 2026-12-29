@@ -1,4 +1,7 @@
-"""気象庁「過去の気象データ検索」の日別値のページから、日ごとの降雪量を読む"""
+"""気象庁「過去の気象データ検索」の札幌の日別値のページから、日ごとの降雪量を読む。
+
+URL の prec_no=14 は石狩地方、block_no=47412 は札幌を指す。
+"""
 
 import html
 import re
@@ -7,15 +10,15 @@ from calendar import monthrange
 
 DAILY_URL = (
     "https://www.data.jma.go.jp/stats/etrn/view/daily_s1.php"
-    "?prec_no={prec_no}&block_no={block_no}&year={year}&month={month}&day=&view=p4"
+    "?prec_no=14&block_no=47412&year={year}&month={month}&day=&view=p4"
 )
 CELLS_PER_ROW = 21
 SNOWFALL_TOTAL_INDEX = 17
 TIMEOUT_SECONDS = 20
 
 
-def fetch_daily_page(prec_no, block_no, year, month):
-    url = DAILY_URL.format(prec_no=prec_no, block_no=block_no, year=year, month=month)
+def fetch_daily_page(year, month):
+    url = DAILY_URL.format(year=year, month=month)
     with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
         return response.read().decode("utf-8")
 

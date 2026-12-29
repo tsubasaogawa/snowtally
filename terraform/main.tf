@@ -128,7 +128,6 @@ resource "aws_wafv2_web_acl" "this" {
 resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   comment             = local.name
-  http_version        = "http2and3"
   default_root_object = "index.html"
   web_acl_id          = aws_wafv2_web_acl.this.arn
 
@@ -205,39 +204,5 @@ resource "aws_scheduler_schedule" "fetch" {
   target {
     arn      = aws_lambda_function.this.arn
     role_arn = aws_iam_role.scheduler.arn
-    input    = jsonencode({})
-  }
-}
-
-resource "aws_sns_topic" "alert" {
-  count = var.alert_email == null ? 0 : 1
-
-  name = "${local.name}-alert"
-}
-
-resource "aws_sns_topic_subscription" "alert" {
-  count = var.alert_email == null ? 0 : 1
-
-  topic_arn = aws_sns_topic.alert[0].arn
-  protocol  = "email"
-  endpoint  = var.alert_email
-}
-
-resource "aws_cloudwatch_metric_alarm" "errors" {
-  count = var.alert_email == null ? 0 : 1
-
-  alarm_name          = "${local.name}-errors"
-  namespace           = "AWS/Lambda"
-  metric_name         = "Errors"
-  statistic           = "Sum"
-  period              = 3600
-  evaluation_periods  = 1
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = 0
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alert[0].arn]
-
-  dimensions = {
-    FunctionName = aws_lambda_function.this.function_name
   }
 }

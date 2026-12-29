@@ -11,7 +11,6 @@ import boto3
 from snowtally import jma, season
 
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
-CACHE_SECONDS = 600
 
 
 def render(start_year, daily):
@@ -28,7 +27,7 @@ def build_page(today):
     start_year = season.season_start_year(today)
     snowfall = {}
     for year, month in season.months_to_fetch(today):
-        page = jma.fetch_daily_page(season.SAPPORO_PREC_NO, season.SAPPORO_BLOCK_NO, year, month)
+        page = jma.fetch_daily_page(year, month)
         for day, cm in jma.parse_daily_snowfall(page, year, month).items():
             snowfall[date(year, month, day)] = cm
     return render(start_year, season.daily_series(start_year, snowfall))
@@ -41,7 +40,7 @@ def handler(event, context):
         Key="index.html",
         Body=body,
         ContentType="text/html; charset=utf-8",
-        CacheControl=f"public, max-age={CACHE_SECONDS}",
+        CacheControl="public, max-age=600",
     )
 
 

@@ -54,7 +54,7 @@ aws lambda invoke --function-name snowtally /dev/stdout
 
 最後のコマンドは最初のページを作る。apply の直後は S3 が空で、ページは 403 になる。流さない場合は、次のスケジュールの起動まで 403 のままである。6 月から 9 月にデプロイしたときはスケジュールが動かないので、必ず流す。
 
-失敗をメールで受けるには、`-var alert_email=...` を付けて apply する。
+取得の失敗を知らせる仕組みは無い。取得が止まると、ページの冒頭の日付が進まなくなる。原因は CloudWatch Logs の `/aws/lambda/snowtally` で見る。
 
 ## デプロイのときに確かめること
 

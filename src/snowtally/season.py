@@ -1,15 +1,12 @@
 """ひと冬を 10 月から翌年 4 月までとして、対象の月と日別の系列を決める。
 
-地点は札幌で、気象庁の番号は prec_no が 14、block_no が 47412 である。
-月別の平年値は 1991 年から 2020 年の統計で、MONTHS と同じ並びで持つ。
+札幌の月別の平年値は 1991 年から 2020 年の統計で、MONTHS と同じ並びで持つ。
 """
 
 from datetime import date, datetime, timedelta, timezone
 
 JST = timezone(timedelta(hours=9))
 
-SAPPORO_PREC_NO = 14
-SAPPORO_BLOCK_NO = "47412"
 MONTHS = (10, 11, 12, 1, 2, 3, 4)
 SAPPORO_MONTHLY_NORMALS_CM = (1, 30, 113, 137, 116, 74, 6)
 
