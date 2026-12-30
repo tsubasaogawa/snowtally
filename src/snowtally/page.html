@@ -44,6 +44,7 @@ body {
 }
 main { max-width: calc(1024 / 16 * 1rem); margin: 0 auto; padding: var(--s3) var(--s2) var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
 p { margin: 0; }
+footer { max-width: calc(1024 / 16 * 1rem); margin: 0 auto; padding: var(--s2); display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s1) var(--s3); border-top: 1px solid var(--gray-200); font-size: calc(16 / 16 * 1rem); }
 
 .dads-heading { margin: 0; font-weight: 700; }
 .dads-heading[data-size="36"] { font-size: calc(28 / 16 * 1rem); line-height: 1.5; letter-spacing: 0.01em; }
@@ -108,6 +109,7 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
 }
 @media (min-width: 48rem) {
   main { padding: var(--s4) calc(32 / 16 * 1rem) var(--s5); }
+  footer { padding: var(--s2) calc(32 / 16 * 1rem); }
   .dads-heading[data-size="36"] { font-size: calc(36 / 16 * 1rem); line-height: 1.4; }
   .dads-heading[data-size="24"] { font-size: calc(24 / 16 * 1rem); }
   .ctl { flex: 1 1 calc(420 / 16 * 1rem); justify-content: flex-end; }
@@ -153,7 +155,7 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
   </section>
 
   <section>
-    <h2 class="dads-heading" data-size="24">データについて</h2>
+    <h2 class="dads-heading" data-size="24">出典と平年の計算</h2>
     <ul class="notes">
       <li>気象庁「<a class="dads-link" href="https://www.data.jma.go.jp/stats/etrn/index.php">過去の気象データ検索<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>」の札幌の日別値と平年値を加工して作成した。値は毎日取り込んでいる。</li>
       <li>平年の線は、1991 年から 2020 年の月別平年値を各月の日数で均等に割って足し上げた目安で、日ごとの平年値そのものではない。</li>
@@ -161,6 +163,11 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
     </ul>
   </section>
 </main>
+
+<footer>
+  <p>&copy; 2026 Tsubasa Ogawa</p>
+  <a class="dads-link" href="https://github.com/tsubasaogawa/snowtally">GitHub<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>
+</footer>
 
 <script>
 const DATA = __DATA__;
@@ -191,9 +198,9 @@ const ymd = p => MONTHS[p.mi].y + '/' + String(MONTHS[p.mi].m).padStart(2, '0') 
 
 if (HAS_WINTER) {
   const p = days[LAST], diff = Math.round(p.winter - p.normal);
-  const versus = diff > 0 ? '平年より ' + diff + ' cm 多い' : diff < 0 ? '平年より ' + -diff + ' cm 少ない' : '平年と同じである';
+  const versus = diff > 0 ? '平年より ' + diff + ' cm 多い' : diff < 0 ? '平年より ' + -diff + ' cm 少ない' : '平年と等しい';
   $('lead').textContent = ymd(p) + ' までの今冬の累計降雪量は ' + p.winter + ' cm で、同じ日までの' + versus
-    + '。平年はひと冬で ' + NORMAL_TOTAL + ' cm 降るので、今冬はその ' + Math.round(p.winter / NORMAL_TOTAL * 100) + '% まで来ている。';
+    + '。平年はひと冬で ' + NORMAL_TOTAL + ' cm 降るので、今冬はその ' + Math.round(p.winter / NORMAL_TOTAL * 100) + '% にあたる。';
   svg.setAttribute('aria-label', '札幌の累計降雪量の折れ線グラフ。今冬は ' + ymd(p) + ' までで ' + p.winter + ' cm、同じ日までの平年は約 '
     + Math.round(p.normal) + ' cm、平年のひと冬の合計は ' + NORMAL_TOTAL + ' cm');
   slider.max = LAST;
