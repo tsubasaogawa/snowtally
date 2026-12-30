@@ -1,6 +1,6 @@
 # snowtally
 
-札幌の今冬の累計降雪量を、平年と比べて見せるページである。気象庁の日別値を毎日取り込み、10 月から翌年 4 月までを 1 つの冬として折れ線で出す。
+札幌の今冬の累計降雪量を、平年と比べて見せるページである。気象庁の日別値を取り込み、10 月から翌年 4 月までを 1 つの冬として折れ線で出す。
 
 コードを直すときの手引きは [DEVELOPMENT.md](DEVELOPMENT.md)、見た目の決まりは [DESIGN.md](DESIGN.md) にある。
 
@@ -8,27 +8,25 @@
 
 | 部品 | 役割 |
 | --- | --- |
-| EventBridge Scheduler | 10 月から 5 月の毎日 12:10 に Lambda を起動する |
-| Lambda `snowtally` | 気象庁から冬の初めから前日の月までのページを読み、完成したページを S3 に置く |
-| S3 | `index.html` を 1 つ持つ。非公開で、CloudFront からだけ読める |
-| CloudFront | Free プランで S3 の前に立ち、ページを 10 分キャッシュする |
-| WAF | Free プランへの加入に Web ACL が必須のため置く。ルールは空である |
+| GitHub Actions | 10 月から 5 月の毎日 12:10 頃にデータを更新し、ページを生成する |
+| `data/YYYY-MM.json` | 月ごとの日別降雪量を保存し、Actions が変更を `main` にコミットする |
+| GitHub Pages | 生成した静的 HTML を配信する |
 
-データベースは持たない。Lambda は起動のたびに気象庁から取り直してページを作り直す。そのため、気象庁が値を訂正しても次の起動で反映される。取得か読み取りが途中で失敗したときは S3 に置かず、前のページが残る。
+ページの公開先は `https://snowtally.tsubasaogawa.me/` である。Actions の定期実行は遅延したり、実行されなかったりすることがある。
 
-Lambda のコードは標準ライブラリと boto3 だけで動く。平年値は 1991 年から 2020 年の月別値で、`src/snowtally/season.py` に定数で持つ。
+毎回、前日の属する月と、まだ保存していない月の気象庁のページを取得する。保存済みの過去月は再利用するため、データが揃っていれば通常の取得は 1 ページ以下である。10 月 1 日は取得対象がなく、5 月 2 日以降は未保存月がなければ取得しない。初回や未保存月の補完、全月再取得では複数ページを取得する。
 
-6 月から 9 月はスケジュールが動かず、5 月に作った最後のページが残る。10/01 に次の冬へ切り替わる。
+気象庁が過去月の値を訂正しても、自動では反映されない。必要に応じて後述の全月再取得を行う。取得、解析、生成、データの push のいずれかが失敗した場合、Pages は更新せず、前のページを残す。データの push 後に Pages へのデプロイが失敗すると、一時的にデータと公開ページがずれる。
+
+6 月から 9 月は定期実行せず、最後のページが残る。手動実行は季節外にもでき、日付に応じた冬を生成する。平年値は 1991 年から 2020 年の月別値を `src/snowtally/season.py` に持つ。
 
 ## 手元で動かす
-
-気象庁から今冬の分を取得し、ページをファイルに書き出す。AWS には触れない。
 
 ```bash
 PYTHONPATH=src uv run python -m snowtally.fetcher > /tmp/snowtally.html
 ```
 
-書き出したファイルをブラウザで開く。
+取得した月別データを `data/` に保存し、ページを標準出力に書き出す。保存先を変えるには `--data-dir /tmp/snowtally-data` を付ける。過去月も含めて再取得するには `--refresh-all` を付ける。書き出した HTML はブラウザで開ける。
 
 ## テスト
 
@@ -38,40 +36,30 @@ uv run pytest
 
 `tests/fixtures` の HTML は、2026/12/29 に取得した気象庁のページである。
 
-## デプロイ
+## GitHub Pages の設定と公開
 
-デプロイ先のアカウントは決まっておらず、一度も apply していない。確かめたのは `terraform validate` までである。state はローカルに置く設定のままなので、アカウントを決めたら backend を足す。
+このリポジトリを public にし、GitHub の **Settings → Pages → Build and deployment → Source** で **GitHub Actions** を選ぶ。public にするとコードと過去の履歴も公開される。Actions に `main` への書き込みが許可され、ブランチ保護などが bot の push を妨げないことを確認する。
 
-`terraform apply` は、そのとき有効な認証情報のアカウントに作る。意図しないアカウントに入れないよう、`AWS_PROFILE` を明示して流す。
+Pages の **Custom domain** を `snowtally.tsubasaogawa.me` に設定し、DNS に `snowtally` の CNAME レコードとして `tsubasaogawa.github.io` を登録する。GitHub アカウントでのドメイン検証も行い、DNS と証明書の準備ができたら **Enforce HTTPS** を有効にする。既存の `tsubasaogawa.me` や `ogatube.com` のサイト設定は変更しない。
+
+`.github/workflows/pages.yml` を `main` に反映後、**Actions → Update and deploy → Run workflow** から `main` を選んで実行する。コードを push しただけでは公開しない。
 
 ```bash
-cd terraform
-export AWS_PROFILE=デプロイ先のプロファイル名
-terraform init
-terraform apply
-aws lambda invoke --function-name snowtally /dev/stdout
+gh workflow run pages.yml --ref main
 ```
 
-最後のコマンドは最初のページを作る。apply の直後は S3 が空で、ページは 403 になる。流さない場合は、次のスケジュールの起動まで 403 のままである。6 月から 9 月にデプロイしたときはスケジュールが動かないので、必ず流す。
+過去月の訂正を反映するときは **対象の全月を再取得する** を有効にするか、次のように実行する。
 
-取得の失敗を知らせる仕組みは無い。取得が止まると、ページの冒頭の日付が進まなくなる。原因は CloudWatch Logs の `/aws/lambda/snowtally` で見る。
+```bash
+gh workflow run pages.yml --ref main -f refresh_all=true
+```
 
-## デプロイのときに確かめること
+実行結果とエラーは Actions の実行履歴で確認する。データの push が競合した場合は強制 push せず失敗するので、`main` の状態を確認して再実行する。デプロイだけが失敗した場合も、原因を確認して再実行する。
 
-次の点は apply しないと分からない。
+公開リポジトリでは、60 日間リポジトリにアクティビティがないと、GitHub が定期ワークフローを無効にする。シーズン開始前に Actions で有効状態を確認し、無効なら再有効化する。
 
-- AWS の無料利用枠のアカウントは定額プランを使えない、という記述がドキュメントにある。デプロイ先のアカウントが該当しないか
-- デプロイ先のリージョンで、Lambda のランタイム `python3.14` を使えるか
-- Lambda から気象庁のページを取得できるか。取得を試したのは手元の WSL からだけである
-- スケジュールの式 `cron(10 12 * 1-5,10-12 ? *)` が受け付けられるか。月の欄に範囲と列挙を並べる書き方は文法に合うが、同じ例はドキュメントに無い
-- apply の後、出力の `pricing_plan_status` が `ACTIVE` になるか
+```bash
+gh workflow enable pages.yml
+```
 
-独自ドメインを付けず、マネージドのキャッシュポリシー CachingOptimized で Free プランに加入する形は、CloudFormation の公式の例と同じである。
-
-Free プランではアクセスログを取れず、独自のキャッシュポリシーも作れない。そのため、キャッシュの長さは S3 のオブジェクトに付ける `Cache-Control` で決めている。
-
-## 費用
-
-CloudFront と WAF が無料になるのは、Free プランに加入できたときだけである。加入の apply が失敗したとき、または `pricing_plan_status` が `ACTIVE` にならないときは、ディストリビューションと Web ACL が従量課金のまま残る。そのときは `terraform destroy` で消す。バケットの中身は作り直せるページだけなので、destroy は中身ごと消す設定にしてある。
-
-残りは、1 日 1 回の Lambda の実行と、数十 KB のファイル 1 つ分の S3 である。
+GitHub Pages のキャッシュ反映時間は指定できない。[GitHub Pages の利用上限](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)も参照する。

@@ -1,0 +1,71 @@
+name: Update and deploy
+
+on:
+  schedule:
+    - cron: "10 3 * 1-5,10-12 *"
+  workflow_dispatch:
+    inputs:
+      refresh_all:
+        description: "対象の全月を再取得する"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pages: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/configure-pages@v5
+      - name: Generate page
+        env:
+          REFRESH_ALL: ${{ inputs.refresh_all }}
+        run: |
+          mkdir -p _site
+          if [ "$REFRESH_ALL" = "true" ]; then
+            PYTHONPATH=src python -m snowtally.fetcher --refresh-all > _site/index.html
+          else
+            PYTHONPATH=src python -m snowtally.fetcher > _site/index.html
+          fi
+      - name: Save updated data
+        run: |
+          if [ -n "$(git status --porcelain -- ':(glob)data/*.json')" ]; then
+            git add -A -- ':(glob)data/*.json'
+          fi
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore: update snowfall data"
+            git push origin HEAD:main
+          fi
+          remote_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
+          test "$remote_sha" = "$(git rev-parse HEAD)"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

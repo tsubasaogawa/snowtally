@@ -7,7 +7,6 @@ snowtally のコードを直すときに読む。何をするアプリかと、�
 | 道具 | 用途 |
 | --- | --- |
 | uv | Python と依存の管理。Python 3.14 以上を自動で用意する |
-| Terraform 1.16 以上 | デプロイ定義の検査とデプロイ |
 | Chrome か chrome-headless-shell | 画面のスクリーンショット |
 
 ## ディレクトリ
@@ -16,23 +15,29 @@ snowtally のコードを直すときに読む。何をするアプリかと、�
 src/snowtally/
   jma.py        気象庁のページの取得と、降雪量の読み取り
   season.py     冬の範囲、取得する月、日別の系列。平年値の定数
-  fetcher.py    ページの組み立てと、S3 に置く Lambda のハンドラ
+  fetcher.py    月別データの更新とページの組み立て
+  monthly.py    月別データの保存形式と検証
   page.html     ページのテンプレート
+data/           取得した月別の日別降雪量の JSON
 tests/          pytest と、気象庁のページを保存した fixtures
-terraform/      デプロイ定義
+.github/workflows/pages.yml  定期更新と公開
 ```
 
-`jma.py` の読み取りと `season.py` は、通信を使わない関数だけでできている。ロジックを足すときはこの 2 つに置き、`fetcher.py` は呼び出すだけにする。そうするとテストが fixtures と日付だけで書ける。
+`jma.py` の読み取り、`season.py` と `monthly.py` の処理は、通信を使わずテストできる。
 
 ## データの流れ
 
 1. `fetcher.build_page` が `season.months_to_fetch` で、冬の初めから前日の月までの月を決める。前日を基準にするのは、月の 1 日にはその月の表がまだ無く、取りに行くと読み取りが止まるためである
-2. `jma.fetch_daily_page` で月ごとのページを取得し、`jma.parse_daily_snowfall` で日ごとの降雪量にする
-3. `season.daily_series` が 10/01 からの配列にする
-4. `fetcher.render` が `page.html` の `__DATA__` を JSON に置き換える
-5. `fetcher.handler` が、できたページを S3 の `index.html` に置く
+2. 保存済みの月別 JSON を検証する。前日の属する月と未保存月は `jma.fetch_daily_page` で取得し、`jma.parse_daily_snowfall` で日ごとの降雪量にする。その他の月は保存済みデータを使う
+3. `season.daily_series` が 10/01 からの配列にし、`fetcher.render` が `page.html` の `__DATA__` を JSON に置き換える
+4. 取得・解析と HTML の生成がすべて成功したら、変更された月別 JSON を書く
+5. Actions が変更された JSON を `main` にコミット・push し、HTML を Pages にデプロイする
 
-状態はどこにも持たない。毎回ひと冬ぶんを取り直すので、途中の月だけを取る処理や、前回の値との突き合わせは無い。S3 に置くのは全部の月を読み終えた後の 1 回だけで、途中で失敗すると前のページが残る。
+月別 JSON は `year`、`month`、日をキー・降雪量 cm を値とする `daily` を持つ。未観測・欠測の日はキーを持たず、降雪なしの日は `0` で保存する。取得した月は丸ごと置き換える。内容が同じ場合はファイルを書き直さない。
+
+過去月の訂正は `--refresh-all` または Actions の手動実行で全月再取得するまで反映されない。5 月 2 日以降は前日が集計対象外なので、欠けた月がなければ取得しない。破損した JSON はエラーになり、黙って読み飛ばさない。確認・修正するか、対象ファイルを削除して再取得する。
+
+取得・解析や HTML 生成が途中で失敗しても月別 JSON は更新しない。Actions の生成または push が失敗するとデプロイせず、前のページが残る。push 後のデプロイ失敗では、リポジトリのデータと公開ページがずれるため再実行する。
 
 集計と描画は `page.html` の JavaScript が行う。Python は日別の値を渡すだけである。
 
@@ -42,7 +47,7 @@ terraform/      デプロイ定義
 PYTHONPATH=src uv run python -m snowtally.fetcher > /tmp/snowtally.html
 ```
 
-`build_page` だけを呼ぶので、S3 にも AWS の認証情報にも触れない。気象庁へは月の数だけ取りに行く。
+デフォルトの保存先は `data/` で、実行するとリポジトリ内の JSON が更新される。別の保存先を使う場合は `--data-dir /tmp/snowtally-data`、全月を取り直す場合は `--refresh-all` を付ける。
 
 ## テスト
 
@@ -50,7 +55,7 @@ PYTHONPATH=src uv run python -m snowtally.fetcher > /tmp/snowtally.html
 uv run pytest
 ```
 
-テストが見ているのは、ページの読み取り、冬と月の計算、JSON の埋め込み、S3 に置くときの引数である。S3 のクライアントは差し替えているので、実際に置けるかは apply しないと分からない。`page.html` の描画と操作には自動のテストが無く、下の手順で見て確かめる。
+テストは月別データの再利用・更新・失敗時の挙動、ページの読み取り、冬と月の計算、JSON の埋め込みを見る。ネットワークや Pages のデプロイは使わない。`page.html` の描画と操作には自動のテストが無く、下の手順で見て確かめる。
 
 fixtures は取得した日の内容に依存し、テストはその値を期待している。既存のファイルは上書きせず、新しい月のページを別の名前で足す。
 
@@ -79,7 +84,7 @@ chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --wi
 
 ## 気象庁のページの作りが変わったとき
 
-読み取りは表の列の位置に頼っている。作りが変わると `ValueError` で止まり、Lambda がエラーになる。誤った値でページを作り直すことはせず、前のページが残る。
+読み取りは表の列の位置に頼っている。作りが変わると `ValueError` で止まり、Actions がエラーになる。誤った値でページを作り直すことはせず、前のページが残る。
 
 直す手順は次のとおり。
 
@@ -91,18 +96,8 @@ chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --wi
 
 ## 決まりごと
 
-- **依存を足さない**: Lambda のコードは標準ライブラリと boto3 だけで書く。Terraform が `src` をそのまま zip にするため、ほかのパッケージを import すると Lambda で動かない。足すときは、zip の作り方から変える
+- **依存を足さない**: ページ生成は Python の標準ライブラリだけで動く。依存を足すときは Actions の実行環境も変更する
 - **コメント**: コードから読み取れることは書かない。理由や外部の仕様は docstring に書く
-- **時刻**: 日付の判定は `season.today_jst` を通し、日本時間で行う。Lambda の時計は UTC である
-- **取得の回数**: 1 回の起動で、冬の初めから前日の月までの月の数だけ気象庁へ取りに行く。最大は 7 回である。起動の回数を増やすときは、気象庁への負荷を考える
-- **Lambda のタイムアウト**: 取得 1 回の待ちは 20 秒で、7 回分の 140 秒を超えるよう 180 秒にしてある。片方を変えたら、もう片方も合わせる
-
-## Terraform
-
-```bash
-cd terraform
-terraform fmt -check
-terraform validate
-```
-
-`plan` と `apply` には AWS の認証情報が要る。流す前に `README.md` の「デプロイ」と「費用」を読む。
+- **時刻**: 日付の判定は `season.today_jst` を通し、日本時間で行う。Actions の cron は UTC の `10 3 * 1-5,10-12 *` である
+- **取得の回数**: データが揃っていれば通常は 1 回以下、初回や全月再取得では最大 7 回。起動の回数を増やすときは気象庁への負荷を考える
+- **タイムアウト**: 取得 1 回の待ちは 20 秒。Actions のジョブは 7 回の取得と生成・公開準備を含めて 10 分で打ち切る

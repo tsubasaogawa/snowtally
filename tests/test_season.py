@@ -1,7 +1,5 @@
 import json
 from datetime import date
-from types import SimpleNamespace
-
 import pytest
 
 from snowtally import fetcher, season
@@ -56,23 +54,4 @@ def test_render_embeds_data_as_json():
         "months": [10, 11, 12, 1, 2, 3, 4],
         "normals": [1, 30, 113, 137, 116, 74, 6],
         "daily": [0, 0, 5],
-    }
-
-
-def test_handler_puts_page_with_content_type_and_cache_control(monkeypatch):
-    put = {}
-    monkeypatch.setenv("BUCKET_NAME", "bucket")
-    monkeypatch.setattr(fetcher, "build_page", lambda today: "<html>雪</html>")
-    monkeypatch.setattr(
-        fetcher.boto3, "client", lambda name: SimpleNamespace(put_object=lambda **kwargs: put.update(kwargs))
-    )
-
-    fetcher.handler({}, None)
-
-    assert put == {
-        "Bucket": "bucket",
-        "Key": "index.html",
-        "Body": "<html>雪</html>".encode("utf-8"),
-        "ContentType": "text/html; charset=utf-8",
-        "CacheControl": "public, max-age=600",
     }

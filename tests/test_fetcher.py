@@ -1,0 +1,155 @@
+import json
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from snowtally import fetcher, jma, monthly, season
+
+
+def saved(data_dir, year, month, daily):
+    data_dir.mkdir(parents=True, exist_ok=True)
+    monthly.path_for(data_dir, year, month).write_text(
+        monthly.serialize(year, month, daily), encoding="utf-8"
+    )
+
+
+def embedded(page):
+    return json.loads(page.split("const DATA = ", 1)[1].split(";\n", 1)[0])
+
+
+def mock_fetch(monkeypatch, values):
+    calls = []
+
+    def fetch(year, month):
+        calls.append((year, month))
+        return values[(year, month)]
+
+    monkeypatch.setattr(jma, "fetch_daily_page", fetch)
+    monkeypatch.setattr(jma, "parse_daily_snowfall", lambda page, year, month: page)
+    return calls
+
+
+def test_initial_build_saves_months_and_next_build_reuses_history(tmp_path, monkeypatch):
+    values = {
+        (2026, 10): {1: 0, 3: 5},
+        (2026, 11): {1: 2},
+        (2026, 12): {1: 3},
+    }
+    calls = mock_fetch(monkeypatch, values)
+
+    page = fetcher.build_page(date(2026, 12, 29), tmp_path)
+
+    assert calls == list(values)
+    assert embedded(page)["daily"][:4] == [0, 0, 5, 0]
+    assert embedded(page)["daily"][-1] == 3
+    assert monthly.read(tmp_path / "2026-10.json", 2026, 10) == {1: 0, 3: 5}
+    october = (tmp_path / "2026-10.json").read_bytes()
+
+    calls.clear()
+    values[(2026, 12)] = {1: 0, 2: 4}
+    page = fetcher.build_page(date(2026, 12, 30), tmp_path)
+
+    assert calls == [(2026, 12)]
+    assert (tmp_path / "2026-10.json").read_bytes() == october
+    assert monthly.read(tmp_path / "2026-12.json", 2026, 12) == {1: 0, 2: 4}
+    assert embedded(page)["daily"][-2:] == [0, 4]
+
+
+def test_cached_missing_month_is_fetched_and_previous_month_replaced(tmp_path, monkeypatch):
+    saved(tmp_path, 2026, 10, {1: 0})
+    saved(tmp_path, 2026, 12, {1: 9, 2: 1})
+    calls = mock_fetch(monkeypatch, {(2026, 11): {2: 2}, (2026, 12): {1: 4}})
+
+    fetcher.build_page(date(2026, 12, 29), tmp_path)
+
+    assert calls == [(2026, 11), (2026, 12)]
+    assert monthly.read(tmp_path / "2026-12.json", 2026, 12) == {1: 4}
+
+
+def test_refresh_all_replaces_cached_months(tmp_path, monkeypatch):
+    for month in (10, 11, 12):
+        saved(tmp_path, 2026, month, {1: 0})
+    calls = mock_fetch(monkeypatch, {(2026, month): {1: month} for month in (10, 11, 12)})
+
+    fetcher.build_page(date(2026, 12, 29), tmp_path, refresh_all=True)
+
+    assert calls == [(2026, 10), (2026, 11), (2026, 12)]
+    assert monthly.read(tmp_path / "2026-10.json", 2026, 10) == {1: 10}
+
+
+@pytest.mark.parametrize(
+    ("today", "expected_calls"),
+    [
+        (date(2026, 10, 1), []),
+        (date(2027, 1, 1), [(2026, 12)]),
+        (date(2027, 5, 1), [(2027, 4)]),
+        (date(2027, 5, 2), []),
+        (date(2027, 9, 30), []),
+    ],
+)
+def test_month_and_season_boundaries(tmp_path, monkeypatch, today, expected_calls):
+    for year, month in season.months_to_fetch(today):
+        saved(tmp_path, year, month, {1: 0})
+    calls = mock_fetch(monkeypatch, {key: {1: 1} for key in expected_calls})
+
+    fetcher.build_page(today, tmp_path)
+
+    assert calls == expected_calls
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "not json",
+        '{"year": 2026, "month": 11, "daily": {}}',
+        '{"year": 2026, "month": 10, "daily": {"32": 0}}',
+        '{"year": 2026, "month": 10, "daily": {"1": true}}',
+        '{"year": 2026, "month": 10, "daily": {"1": -1}}',
+    ],
+)
+def test_invalid_saved_data_stops_without_fetching(tmp_path, monkeypatch, content):
+    (tmp_path / "2026-10.json").write_text(content, encoding="utf-8")
+    calls = mock_fetch(monkeypatch, {})
+
+    with pytest.raises(ValueError):
+        fetcher.build_page(date(2026, 10, 2), tmp_path)
+
+    assert calls == []
+    assert (tmp_path / "2026-10.json").read_text(encoding="utf-8") == content
+
+
+@pytest.mark.parametrize("failure", ["fetch", "render"])
+def test_failure_does_not_save_partial_updates(tmp_path, monkeypatch, failure):
+    saved(tmp_path, 2026, 10, {1: 0})
+    original = (tmp_path / "2026-10.json").read_bytes()
+    values = {(2026, 10): {1: 8}, (2026, 11): {1: 3}}
+    mock_fetch(monkeypatch, values)
+    if failure == "fetch":
+        del values[(2026, 11)]
+    else:
+        def fail(*args):
+            raise RuntimeError("render failed")
+        monkeypatch.setattr(fetcher, "render", fail)
+
+    with pytest.raises((KeyError, RuntimeError)):
+        fetcher.build_page(date(2026, 11, 2), tmp_path, refresh_all=True)
+
+    assert (tmp_path / "2026-10.json").read_bytes() == original
+    assert not (tmp_path / "2026-11.json").exists()
+
+
+def test_cli_passes_options_and_writes_page(tmp_path, monkeypatch, capsys):
+    today = date(2026, 12, 29)
+    monkeypatch.setattr(season, "today_jst", lambda: today)
+    calls = []
+
+    def build(*args):
+        calls.append(args)
+        return "<html>雪</html>"
+
+    monkeypatch.setattr(fetcher, "build_page", build)
+    fetcher.main(["--data-dir", str(tmp_path), "--refresh-all"])
+
+    assert calls == [(today, Path(tmp_path), True)]
+    assert capsys.readouterr().out == "<html>雪</html>"

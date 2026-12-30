@@ -6,7 +6,7 @@ requires-python = ">=3.14"
 dependencies = []
 
 [dependency-groups]
-dev = ["boto3", "pytest"]
+dev = ["pytest"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
