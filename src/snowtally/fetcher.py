@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from calendar import monthrange
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -30,7 +31,12 @@ def build_page(today, data_dir=Path("data"), refresh_all=False):
     for year, month in season.months_to_fetch(today):
         path = monthly.path_for(data_dir, year, month)
         daily = monthly.read(path, year, month) if path.exists() else None
-        if refresh_all or daily is None or (year, month) == (yesterday.year, yesterday.month):
+        if (
+            refresh_all
+            or daily is None
+            or (year, month) == (yesterday.year, yesterday.month)
+            or max(daily, default=0) < monthrange(year, month)[1]
+        ):
             page = jma.fetch_daily_page(year, month)
             daily = jma.parse_daily_snowfall(page, year, month)
             updates[path] = monthly.serialize(year, month, daily)
