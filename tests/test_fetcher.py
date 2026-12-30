@@ -1,4 +1,5 @@
 import json
+from calendar import monthrange
 from datetime import date
 from pathlib import Path
 
@@ -32,8 +33,8 @@ def mock_fetch(monkeypatch, values):
 
 def test_initial_build_saves_months_and_next_build_reuses_history(tmp_path, monkeypatch):
     values = {
-        (2026, 10): {1: 0, 3: 5},
-        (2026, 11): {1: 2},
+        (2026, 10): {1: 0, 3: 5, 31: 0},
+        (2026, 11): {1: 2, 30: 0},
         (2026, 12): {1: 3},
     }
     calls = mock_fetch(monkeypatch, values)
@@ -43,7 +44,7 @@ def test_initial_build_saves_months_and_next_build_reuses_history(tmp_path, monk
     assert calls == list(values)
     assert embedded(page)["daily"][:4] == [0, 0, 5, 0]
     assert embedded(page)["daily"][-1] == 3
-    assert monthly.read(tmp_path / "2026-10.json", 2026, 10) == {1: 0, 3: 5}
+    assert monthly.read(tmp_path / "2026-10.json", 2026, 10) == {1: 0, 3: 5, 31: 0}
     october = (tmp_path / "2026-10.json").read_bytes()
 
     calls.clear()
@@ -57,7 +58,7 @@ def test_initial_build_saves_months_and_next_build_reuses_history(tmp_path, monk
 
 
 def test_cached_missing_month_is_fetched_and_previous_month_replaced(tmp_path, monkeypatch):
-    saved(tmp_path, 2026, 10, {1: 0})
+    saved(tmp_path, 2026, 10, {1: 0, 31: 0})
     saved(tmp_path, 2026, 12, {1: 9, 2: 1})
     calls = mock_fetch(monkeypatch, {(2026, 11): {2: 2}, (2026, 12): {1: 4}})
 
@@ -65,6 +66,51 @@ def test_cached_missing_month_is_fetched_and_previous_month_replaced(tmp_path, m
 
     assert calls == [(2026, 11), (2026, 12)]
     assert monthly.read(tmp_path / "2026-12.json", 2026, 12) == {1: 4}
+
+
+@pytest.mark.parametrize(
+    ("today", "stale_month", "stale_daily", "values", "expected_calls", "expected_tail"),
+    [
+        (
+            date(2027, 1, 2),
+            (2026, 12),
+            {30: 0},
+            {(2026, 12): {30: 0, 31: 25}, (2027, 1): {1: 3}},
+            [(2026, 12), (2027, 1)],
+            [0, 25, 3],
+        ),
+        (
+            date(2027, 5, 2),
+            (2027, 4),
+            {29: 0},
+            {(2027, 4): {29: 0, 30: 5}},
+            [(2027, 4)],
+            [0, 5],
+        ),
+        (
+            date(2027, 5, 2),
+            (2027, 4),
+            {},
+            {(2027, 4): {30: 5}},
+            [(2027, 4)],
+            [0, 5],
+        ),
+    ],
+)
+def test_incomplete_past_month_is_refetched(
+    tmp_path, monkeypatch, today, stale_month, stale_daily, values, expected_calls, expected_tail
+):
+    for year, month in season.months_to_fetch(today):
+        daily = stale_daily if (year, month) == stale_month else {1: 0, monthrange(year, month)[1]: 0}
+        saved(tmp_path, year, month, daily)
+    calls = mock_fetch(monkeypatch, values)
+
+    page = fetcher.build_page(today, tmp_path)
+
+    assert calls == expected_calls
+    stale_year, stale_mon = stale_month
+    assert monthly.read(monthly.path_for(tmp_path, stale_year, stale_mon), stale_year, stale_mon) == values[stale_month]
+    assert embedded(page)["daily"][-len(expected_tail):] == expected_tail
 
 
 def test_refresh_all_replaces_cached_months(tmp_path, monkeypatch):
@@ -90,7 +136,7 @@ def test_refresh_all_replaces_cached_months(tmp_path, monkeypatch):
 )
 def test_month_and_season_boundaries(tmp_path, monkeypatch, today, expected_calls):
     for year, month in season.months_to_fetch(today):
-        saved(tmp_path, year, month, {1: 0})
+        saved(tmp_path, year, month, {1: 0, monthrange(year, month)[1]: 0})
     calls = mock_fetch(monkeypatch, {key: {1: 1} for key in expected_calls})
 
     fetcher.build_page(today, tmp_path)
