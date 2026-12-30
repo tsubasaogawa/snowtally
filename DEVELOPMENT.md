@@ -17,7 +17,7 @@ snowtally のコードを修正するときに参照する。全体の構成、�
 PYTHONPATH=src uv run python -m snowtally.fetcher > /tmp/snowtally.html
 ```
 
-デフォルトの保存先は `data/` で、実行するとリポジトリ内の JSON が更新される。別の保存先を使う場合は `--data-dir /tmp/snowtally-data`、全月を取り直す場合は `--refresh-all` を付ける。
+デフォルトの保存先は `data/` で、実行するとリポジトリ内の JSON が更新される。別の保存先を使う場合は `--data-dir /tmp/snowtally-data`、全月を取り直す場合は `--refresh-all` を付ける。書き出した HTML はブラウザで開ける。
 
 ## テスト
 
@@ -34,7 +34,7 @@ uv run pytest
 
 ネットワークや Pages のデプロイは伴わない。`page.html` の描画と操作には自動テストがないため、下の手順で目視確認する。
 
-fixtures は取得した日の内容に依存し、テストはその値を期待している。既存のファイルは上書きせず、新しい月のページは別の名前で追加する。
+`tests/fixtures` の HTML は、2026/12/29 に取得した気象庁のページである。fixtures は取得した日の内容に依存し、テストはその値を期待している。既存のファイルは上書きせず、新しい月のページは別の名前で追加する。
 
 ```bash
 curl -s "https://www.data.jma.go.jp/stats/etrn/view/daily_s1.php?prec_no=14&block_no=47412&year=2027&month=1&day=&view=p4" -o tests/fixtures/daily_2027_01.html
