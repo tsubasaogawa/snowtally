@@ -7,17 +7,20 @@ from calendar import monthrange
 from datetime import date, timedelta
 from pathlib import Path
 
-from snowtally import jma, monthly, season
+from snowtally import events, jma, monthly, season
 
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
 
 
-def render(start_year, daily):
+def render(start_year, daily, found_events=None):
+    if found_events is None:
+        found_events = events.detect(start_year, daily)
     data = {
         "startYear": start_year,
         "months": season.MONTHS,
         "normals": season.SAPPORO_MONTHLY_NORMALS_CM,
         "daily": daily,
+        "events": found_events,
     }
     return PAGE.replace("__DATA__", json.dumps(data))
 
@@ -43,7 +46,10 @@ def build_page(today, data_dir=Path("data"), refresh_all=False):
         for day, cm in daily.items():
             snowfall[date(year, month, day)] = cm
 
-    page = render(start_year, season.daily_series(start_year, snowfall))
+    daily = season.daily_series(start_year, snowfall)
+    found_events = events.detect(start_year, daily)
+    page = render(start_year, daily, found_events)
+    updates[data_dir / "events" / f"{start_year}.json"] = events.serialize(start_year, found_events)
     for path, content in updates.items():
         if not path.exists() or path.read_text(encoding="utf-8") != content:
             path.parent.mkdir(parents=True, exist_ok=True)

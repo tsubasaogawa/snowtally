@@ -57,6 +57,34 @@ def test_initial_build_saves_months_and_next_build_reuses_history(tmp_path, monk
     assert embedded(page)["daily"][-2:] == [0, 4]
 
 
+def test_build_saves_and_embeds_current_events(tmp_path, monkeypatch):
+    calls = mock_fetch(monkeypatch, {(2026, 10): {1: 15, 2: 20, 3: 0}})
+
+    page = fetcher.build_page(date(2026, 10, 4), tmp_path)
+    path = tmp_path / "events" / "2026.json"
+    saved_events = json.loads(path.read_text(encoding="utf-8"))
+    assert saved_events["seasonStartYear"] == 2026
+    assert saved_events["events"] == embedded(page)["events"]
+    assert saved_events["events"][0]["totalSnowfallCm"] == 35
+    before = path.stat().st_mtime_ns
+
+    fetcher.build_page(date(2026, 10, 4), tmp_path)
+    assert calls == [(2026, 10), (2026, 10)]
+    assert path.stat().st_mtime_ns == before
+
+
+def test_corrected_observations_replace_stale_events(tmp_path, monkeypatch):
+    values = {(2026, 10): {1: 15}}
+    mock_fetch(monkeypatch, values)
+    fetcher.build_page(date(2026, 10, 2), tmp_path)
+    values[(2026, 10)] = {1: 0}
+
+    page = fetcher.build_page(date(2026, 10, 2), tmp_path)
+
+    assert embedded(page)["events"] == []
+    assert json.loads((tmp_path / "events" / "2026.json").read_text(encoding="utf-8"))["events"] == []
+
+
 def test_cached_missing_month_is_fetched_and_previous_month_replaced(tmp_path, monkeypatch):
     saved(tmp_path, 2026, 10, {1: 0, 31: 0})
     saved(tmp_path, 2026, 12, {1: 9, 2: 1})
@@ -183,6 +211,7 @@ def test_failure_does_not_save_partial_updates(tmp_path, monkeypatch, failure):
 
     assert (tmp_path / "2026-10.json").read_bytes() == original
     assert not (tmp_path / "2026-11.json").exists()
+    assert not (tmp_path / "events" / "2026.json").exists()
 
 
 def test_cli_passes_options_and_writes_page(tmp_path, monkeypatch, capsys):

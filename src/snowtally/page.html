@@ -92,6 +92,18 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
 }
 .tip b { display: block; }
 .tip .key { width: calc(16 / 16 * 1rem); margin-right: var(--s1); vertical-align: middle; }
+.event-card {
+  position: absolute; z-index: 1; width: max-content; max-width: min(15rem, 100%);
+  padding: var(--s1) var(--s2); background: var(--white); color: var(--gray-800);
+  border: 1px solid var(--gray-600); border-radius: calc(8 / 16 * 1rem);
+  font-size: calc(14 / 16 * 1rem); line-height: 1.5; font-variant-numeric: tabular-nums;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.tip { z-index: 2; }
 
 .scroll { overflow-x: auto; }
 .dads-table { border-collapse: collapse; width: 100%; font-size: calc(16 / 16 * 1rem); font-variant-numeric: tabular-nums; }
@@ -144,8 +156,10 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
       </div>
     </div>
     <div class="plot" id="plot">
-      <svg id="chart" role="img"></svg>
+      <svg id="chart" role="img" aria-describedby="eventText"></svg>
       <div class="tip" id="tip" hidden></div>
+      <div class="event-card" id="eventCard" hidden><span id="eventText"></span></div>
+      <span class="sr-only" id="eventLive" aria-live="polite" aria-atomic="true"></span>
     </div>
     <dl class="figures" id="figures">
       <div><dt><i class="key"></i><span><span id="kDate"></span> まで</span></dt><dd><span id="vWinter"></span> cm</dd></div>
@@ -181,6 +195,16 @@ const MONTHS = DATA.months.map((m, i) => {
   return { name: m + ' 月', y, m, days: new Date(y, m, 0).getDate(), normal: DATA.normals[i] };
 });
 const DAILY = DATA.daily;
+const EVENTS = DATA.events.map(event => {
+  const [year, month, day] = event.startDate.split('-').map(Number);
+  const [endYear, endMonth, endDay] = event.endDate.split('-').map(Number);
+  const start = Date.UTC(year, month - 1, day);
+  return {
+    ...event,
+    index: (start - Date.UTC(DATA.startYear, 9, 1)) / 86400000,
+    duration: (Date.UTC(endYear, endMonth - 1, endDay) - start) / 86400000 + 1,
+  };
+});
 const LAST = DAILY.length - 1;
 const HAS_WINTER = LAST >= 0;
 
@@ -197,7 +221,7 @@ const YMAX = Math.max(500, Math.ceil(Math.max(NORMAL_TOTAL, accW) / 100) * 100);
 
 const NS = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
-const svg = $('chart'), plot = $('plot'), tip = $('tip'), slider = $('day');
+const svg = $('chart'), plot = $('plot'), tip = $('tip'), slider = $('day'), eventCard = $('eventCard');
 const md = p => MONTHS[p.mi].m + '/' + String(p.d).padStart(2, '0');
 const ymd = p => MONTHS[p.mi].y + '/' + String(MONTHS[p.mi].m).padStart(2, '0') + '/' + String(p.d).padStart(2, '0');
 
@@ -217,7 +241,7 @@ if (HAS_WINTER) {
   $('figures').hidden = true;
 }
 
-let G = null, current = LAST;
+let G = null, current = LAST, announcedEvent = null;
 function build() {
   const W = Math.max(300, plot.clientWidth), H = Math.round(Math.max(300, Math.min(460, W * 0.5)));
   const M = { l: 48, r: 20, t: 34, b: 40 };
@@ -247,13 +271,16 @@ function build() {
   });
   el('line', { x1: M.l, x2: W - M.r, y1: y(0), y2: y(0), stroke: 'var(--gray-600)', 'stroke-width': 1 });
   el('path', { d: path(TOTAL - 1, 'normal'), fill: 'none', stroke: 'var(--normal)', 'stroke-width': 2, 'stroke-dasharray': '7 5', 'stroke-linejoin': 'round' });
-  el('text', { class: 'lab', x: x(TOTAL - 1), y: y(NORMAL_TOTAL) - 12, 'text-anchor': 'end' }, '平年 ' + NORMAL_TOTAL + ' cm');
+  const labN = el('text', { class: 'lab', x: x(TOTAL - 1), y: y(NORMAL_TOTAL) - 12, 'text-anchor': 'end' }, '平年 ' + NORMAL_TOTAL + ' cm');
   G = { W, H, M, x, y, path };
+  G.labN = labN;
   if (HAS_WINTER) {
     G.line = el('path', { fill: 'none', stroke: 'var(--winter)', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
     G.dotN = el('circle', { r: 4.5, fill: 'var(--normal)', stroke: 'var(--white)', 'stroke-width': 2 });
     G.dotW = el('circle', { r: 5.5, fill: 'var(--winter)', stroke: 'var(--white)', 'stroke-width': 2 });
     G.labW = el('text', { class: 'lab' });
+    G.eventConnector = el('line', { stroke: 'var(--gray-600)', 'stroke-width': 1, 'stroke-dasharray': '3 3', visibility: 'hidden' });
+    G.eventMarker = el('path', { fill: 'var(--blue-900)', stroke: 'var(--white)', 'stroke-width': 2, visibility: 'hidden' });
   }
   G.cross = el('line', { y1: M.t, y2: y(0), stroke: 'var(--gray-600)', 'stroke-width': 1, visibility: 'hidden' });
   const hit = el('rect', { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: 'transparent' });
@@ -281,6 +308,68 @@ function show(n) {
   const diff = Math.round(w - nm);
   $('vDiff').textContent = (diff > 0 ? '+' : '') + diff;
   $('vRatio').textContent = nm >= 5 ? Math.round(w / nm * 100) + '%' : '-';
+  showEvent(n);
+}
+
+function showEvent(n) {
+  const event = EVENTS.findLast(item => item.index <= n);
+  if (!event) {
+    eventCard.hidden = true;
+    $('eventText').textContent = '';
+    G.eventConnector.setAttribute('visibility', 'hidden');
+    G.eventMarker.setAttribute('visibility', 'hidden');
+    if (announcedEvent !== null) $('eventLive').textContent = '';
+    announcedEvent = null;
+    return;
+  }
+  const p = days[event.index], x = G.x(event.index), y = G.y(p.winter);
+  const text = event.duration === 1
+    ? md(p) + ' に ' + event.totalSnowfallCm + ' cm の降雪'
+    : md(p) + ' から ' + event.duration + ' 日間で ' + event.totalSnowfallCm + ' cm の降雪';
+  G.eventMarker.setAttribute('d', `M ${x} ${y - 7} L ${x + 7} ${y} L ${x} ${y + 7} L ${x - 7} ${y} Z`);
+  G.eventMarker.setAttribute('aria-label', text);
+  G.eventMarker.setAttribute('visibility', 'visible');
+  $('eventText').textContent = text;
+  eventCard.hidden = false;
+  if (announcedEvent !== event.id) {
+    $('eventLive').textContent = text;
+    announcedEvent = event.id;
+  }
+  positionEventCard(x, y);
+}
+
+function positionEventCard(x, y) {
+  const width = eventCard.offsetWidth, height = eventCard.offsetHeight, gap = 12;
+  const clamp = (v, min, max) => Math.max(min, Math.min(v, Math.max(min, max)));
+  const positions = [0, 1, 2, 3].flatMap(step => [
+    [x + gap, y - height - gap - step * height],
+    [x - width - gap, y - height - gap - step * height],
+    [x + gap, y + gap + step * height],
+    [x - width - gap, y + gap + step * height],
+  ]).map(([left, top]) => [
+    clamp(left, G.M.l, G.W - G.M.r - width),
+    clamp(top, 0, G.y(0) - height - gap),
+  ]);
+  const labels = [G.labN.getBBox(), G.labW.getBBox()];
+  const score = ([left, top]) => {
+    const overlapsLabel = labels.some(label => left < label.x + label.width && left + width > label.x
+      && top < label.y + label.height && top + height > label.y);
+    return (overlapsLabel ? 1000 : 0) + days.reduce((count, point, i) => {
+      const px = G.x(i);
+      if (px < left - 4 || px > left + width + 4) return count;
+      return count + [point.normal, point.winter].filter(value => value != null
+        && G.y(value) >= top - 4 && G.y(value) <= top + height + 4).length;
+    }, 0);
+  };
+  const best = positions.map(position => ({ position, score: score(position) }))
+    .reduce((a, b) => a.score <= b.score ? a : b).position;
+  eventCard.style.left = best[0] + 'px';
+  eventCard.style.top = best[1] + 'px';
+  G.eventConnector.setAttribute('x1', x);
+  G.eventConnector.setAttribute('y1', y);
+  G.eventConnector.setAttribute('x2', clamp(x, best[0], best[0] + width));
+  G.eventConnector.setAttribute('y2', clamp(y, best[1], best[1] + height));
+  G.eventConnector.setAttribute('visibility', 'visible');
 }
 
 function hover(ev) {
@@ -311,7 +400,7 @@ $('play').addEventListener('click', () => {
   const step = now => {
     if (t0 === null) t0 = now;
     const k = Math.max(0, Math.min(1, (now - t0) / DUR)), n = Math.round(LAST * k);
-    slider.value = n; show(n);
+    slider.value = n; if (n !== current) show(n);
     raf = k < 1 ? requestAnimationFrame(step) : 0;
   };
   raf = requestAnimationFrame(step);

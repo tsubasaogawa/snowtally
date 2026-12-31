@@ -42,8 +42,8 @@ jobs:
           fi
       - name: Save updated data
         run: |
-          if [ -n "$(git status --porcelain -- ':(glob)data/*.json')" ]; then
-            git add -A -- ':(glob)data/*.json'
+          if [ -n "$(git status --porcelain -- ':(glob)data/*.json' ':(glob)data/events/*.json')" ]; then
+            git add -A -- ':(glob)data/*.json' ':(glob)data/events/*.json'
           fi
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
