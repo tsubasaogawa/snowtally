@@ -23,8 +23,9 @@ flowchart LR
 | `src/snowtally/jma.py` | 気象庁の札幌の日別ページを取得し、日別の降雪量 cm へ変換する |
 | `src/snowtally/season.py` | ひと冬の範囲、取得対象の月、10 月 1 日からの日別系列、月別平年値の定数を持つ |
 | `src/snowtally/monthly.py` | `data/YYYY-MM.json` のパス解決、読み込み時の検証、保存用 JSON への直列化を行う |
-| `src/snowtally/events.py` | 日別値から注釈対象の期間を検出し、保存用 JSON に変換する |
-| `src/snowtally/fetcher.py` | 保存済みデータの再利用と再取得を判断し、HTML を組み立て、変更のある JSON だけを書き出す |
+| `src/snowtally/events.py` | 日別値から注釈対象の期間を検出し、保存済みキャッシュの検証・統合と JSON 直列化を行う |
+| `src/snowtally/news.py` | ニュース検索アダプター基盤、媒体優先度による絞り込み、参照 URL 検証を行う |
+| `src/snowtally/fetcher.py` | 保存済みデータの再利用と再取得を判断し、注釈データと HTML を安全に組み立て、変更のある JSON だけを書き出す |
 | `src/snowtally/page.html` | CSS と JavaScript を含む単一ページのテンプレートで、`__DATA__` を観測データの JSON で置き換える |
 | `data/YYYY-MM.json` | 取得した月ごとの日別降雪量を保存する |
 | `data/events/YYYY.json` | その年に始まる冬の注釈対象を保存する |
@@ -34,10 +35,10 @@ flowchart LR
 
 実行時の処理は次の 5 段階で進む。
 
-1. `fetcher.build_page` が `season.today_jst` から日本時間の当日を求め、`season.months_to_fetch` でひと冬の初めから前日が属する月までを対象月として列挙する。
+1. `fetcher.build_page` が `season.today_jst` から日本時間の当日を求め、`season.months_to_fetch` でひと冬の初めから前日が属する月までを対象月として列挙する。あわせて保存済みの `data/events/YYYY.json` があれば `events.read` で検証して読み込む。
 2. 対象月ごとに保存済みの `data/YYYY-MM.json` があれば `monthly.read` で検証して読み込む。前日が属する月、未保存の月、および月末日までの値が揃っていない月は、`jma.fetch_daily_page` で取得し、`jma.parse_daily_snowfall` で日別値へ変換する。
 3. その他の保存済み月は再取得せずに再利用する。取得した月は丸ごと新しい値で置き換える。
-4. `season.daily_series` が月別データを 10 月 1 日から最後の観測日までの配列へ変換する。`events.detect` はその配列から注釈対象を検出し、`fetcher.render` は日別値と注釈を `page.html` に埋め込む。
+4. `season.daily_series` が月別データを 10 月 1 日から最後の観測日までの配列へ変換する。`events.detect` で注釈対象を検出し、`events.merge_cache` で期間と観測値が一致する既存キャッシュを引き継ぐ。検索アダプターが有効な場合は `news.enrich_events` で補完し、`fetcher.render` は `<`・`>`・`&` 等をエスケープした JSON を `page.html` に埋め込む。
 5. 取得、解析、HTML 生成がすべて成功した後にだけ、内容が変化した月別 JSON と注釈 JSON を書き出す。GitHub Actions ではその変更を `main` にコミットして push し、`_site/index.html` を Pages にデプロイする。
 
 前日を基準にするのは、月の 1 日にはその月の表がまだ気象庁のページに存在しないことがあり、取得すると解析がエラーになるためである。内容が同じ JSON は書き直さず、不要なコミットを避けている。
@@ -116,7 +117,9 @@ GitHub Actions の定期実行は UTC の `10 3 * 1-5,10-12 *`、すなわち 10
 
 注釈対象は、日別降雪量が 15 cm 以上で、その月の平年日別量の 3 倍以上の日である。平年日別量は月別平年値をその月の日数で割る。連続する対象日は 1 件にまとめ、開始日、終了日、合計降雪量、最大日降雪量を保存する。この条件は気象学上の定義ではない。
 
-現在はニュースを検索せず、`searchStatus` は `not_searched` として保存する。観測値の訂正時には注釈を再検出し、該当する冬の JSON を更新する。
+現在は外部ニュース検索 API が未接続であり、`news.default_adapter()` は `None` を返す。`events.merge_cache` は開始日・終了日・合計降雪量・最大日降雪量が一致するイベントだけ既存の検索結果 (`searchStatus` と `references`) を引き継ぎ、期間の延長や観測値の訂正があったイベントは `not_searched` に戻す。アダプター接続後は、通常実行では `not_searched` と `error` のイベントだけ検索し、`--refresh-all` 時は全イベントを再検索する。再検索が一時的なエラーで失敗した場合、既に `matched` なイベントの参照情報は保持する。
+
+破損した `data/events/YYYY.json` がある場合は、`monthly.read` と同様に `ValueError` で停止する。参照 URL は Python 側とブラウザ側の両方で `http` / `https` 形式を検証し、記事タイトルは HTML へ安全に埋め込んだうえで `textContent` で描画する。API キーは実行環境でのみ扱い、ブラウザには渡さない。
 
 ## 気象イベント注釈に関連付けるニュースの選定ルール
 
@@ -133,6 +136,6 @@ GitHub Actions の定期実行は UTC の `10 3 * 1-5,10-12 *`、すなわち 10
 
 元記事の不明な転載ページ、通信社記事を一時的に再配信するニュースポータル、無料まとめサイト、短命な地方情報サイトは採用しない。地域放送局の記事は、内容がイベントに合う場合に補助候補として採用できる。
 
-URL の永続性は保証できないため、一次情報の URL と記事 URL を区別して保存する。保存する項目は、URL、タイトル、公開日、媒体名、要約、一次情報かニュース記事か、採用した媒体優先度、検索日時とする。
+URL の永続性は保証できないため、一次情報の URL (`kind: "primary"`) と記事 URL (`kind: "article"`) を区別して `references` 配列 (最大 2 件) に保存する。保存する項目は、URL (`url`)、タイトル (`title`)、公開日 (`publishedAt`)、媒体名 (`publisher`)、一次情報かニュース記事か (`kind`)、採用した媒体優先度 (`priority`)、検索日時 (`searchedAt`) とし、記事本文や検索結果の要約は保存しない。
 
 候補がない場合や検索に失敗した場合もページ生成は止めず、気象データだけの注釈を表示する。

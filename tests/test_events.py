@@ -2,6 +2,8 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from snowtally import events, jma, season
 
 
@@ -75,3 +77,131 @@ def test_december_fixture_detects_expected_snowfall():
         ("2026-12-14", "2026-12-14", 15),
         ("2026-12-25", "2026-12-26", 44),
     ]
+
+
+def test_read_and_merge_cache_preserves_only_unchanged_events(tmp_path):
+    ref = {
+        "url": "https://www3.nhk.or.jp/sapporo-news/1",
+        "title": "札幌で大雪",
+        "publishedAt": "2026-12-25",
+        "publisher": "NHK",
+        "kind": "article",
+        "priority": 2,
+        "searchedAt": "2026-12-26T12:10:00+09:00",
+    }
+    cached = [
+        {
+            "id": "2026-12-14",
+            "startDate": "2026-12-14",
+            "endDate": "2026-12-14",
+            "totalSnowfallCm": 15,
+            "peakDailySnowfallCm": 15,
+            "searchStatus": "not_found",
+        },
+        {
+            "id": "2026-12-25",
+            "startDate": "2026-12-25",
+            "endDate": "2026-12-26",
+            "totalSnowfallCm": 44,
+            "peakDailySnowfallCm": 27,
+            "searchStatus": "matched",
+            "references": [ref],
+        },
+    ]
+    path = events.path_for(tmp_path, 2026)
+    path.parent.mkdir(parents=True)
+    path.write_text(events.serialize(2026, cached), encoding="utf-8")
+
+    loaded = events.read(path, 2026)
+    assert loaded == cached
+
+    detected = [
+        {
+            "id": "2026-12-14",
+            "startDate": "2026-12-14",
+            "endDate": "2026-12-14",
+            "totalSnowfallCm": 15,
+            "peakDailySnowfallCm": 15,
+            "searchStatus": "not_searched",
+        },
+        # 期間延長されたイベントは再検索対象へ戻す。
+        {
+            "id": "2026-12-25",
+            "startDate": "2026-12-25",
+            "endDate": "2026-12-27",
+            "totalSnowfallCm": 60,
+            "peakDailySnowfallCm": 27,
+            "searchStatus": "not_searched",
+        },
+    ]
+    merged = events.merge_cache(detected, loaded)
+    assert merged[0]["searchStatus"] == "not_found"
+    assert merged[1]["searchStatus"] == "not_searched"
+    assert "references" not in merged[1]
+
+
+def test_read_rejects_invalid_events_and_references(tmp_path):
+    path = events.path_for(tmp_path, 2026)
+    path.parent.mkdir(parents=True)
+    bad_payloads = [
+        "not json",
+        json.dumps({"version": 1, "seasonStartYear": 2025, "events": []}),
+        json.dumps({
+            "version": 1,
+            "seasonStartYear": 2026,
+            "events": [{
+                "id": "2026-12-14",
+                "startDate": "2026-12-14",
+                "endDate": "2026-12-14",
+                "totalSnowfallCm": 15,
+                "peakDailySnowfallCm": 15,
+                "searchStatus": "matched",
+            }],
+        }),
+        json.dumps({
+            "version": 1,
+            "seasonStartYear": 2026,
+            "events": [{
+                "id": "2026-12-14",
+                "startDate": "2026-12-14",
+                "endDate": "2026-12-14",
+                "totalSnowfallCm": 15,
+                "peakDailySnowfallCm": 15,
+                "searchStatus": "matched",
+                "references": [{
+                    "url": "javascript:alert(1)",
+                    "title": "bad",
+                    "publishedAt": "2026-12-14",
+                    "publisher": "NHK",
+                    "kind": "article",
+                    "priority": 2,
+                    "searchedAt": "2026-12-14T12:10:00+09:00",
+                }],
+            }],
+        }),
+        json.dumps({
+            "version": 1,
+            "seasonStartYear": 2026,
+            "events": [{
+                "id": "2026-12-14",
+                "startDate": "2026-12-14",
+                "endDate": "2026-12-14",
+                "totalSnowfallCm": 15,
+                "peakDailySnowfallCm": 15,
+                "searchStatus": "not_found",
+                "references": [{
+                    "url": "https://www3.nhk.or.jp/sapporo-news/1",
+                    "title": "札幌で大雪",
+                    "publishedAt": "2026-12-14",
+                    "publisher": "NHK",
+                    "kind": "article",
+                    "priority": 2,
+                    "searchedAt": "2026-12-14T12:10:00+09:00",
+                }],
+            }],
+        }),
+    ]
+    for content in bad_payloads:
+        path.write_text(content, encoding="utf-8")
+        with pytest.raises(ValueError):
+            events.read(path, 2026)

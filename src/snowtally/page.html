@@ -99,6 +99,17 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
   font-size: calc(14 / 16 * 1rem); line-height: 1.5; font-variant-numeric: tabular-nums;
   word-break: keep-all; overflow-wrap: anywhere;
 }
+.event-refs {
+  list-style: none; margin: var(--s1) 0 0; padding: var(--s1) 0 0;
+  border-top: 1px solid var(--gray-200);
+  display: flex; flex-direction: column;
+  word-break: normal; overflow-wrap: anywhere;
+}
+.event-refs a {
+  display: inline-flex; align-items: center; max-width: 100%; min-height: calc(44 / 16 * 1rem);
+  padding: var(--s1) 0;
+}
+.event-refs svg { flex: none; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
@@ -158,7 +169,10 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
     <div class="plot" id="plot">
       <svg id="chart" role="img" aria-describedby="eventText"></svg>
       <div class="tip" id="tip" hidden></div>
-      <div class="event-card" id="eventCard" hidden><span id="eventText"></span></div>
+      <div class="event-card" id="eventCard" hidden>
+        <span id="eventText"></span>
+        <ul class="event-refs" id="eventRefs" hidden></ul>
+      </div>
       <span class="sr-only" id="eventLive" aria-live="polite" aria-atomic="true"></span>
     </div>
     <dl class="figures" id="figures">
@@ -311,11 +325,63 @@ function show(n) {
   showEvent(n);
 }
 
+function safeUrl(value) {
+  if (typeof value !== 'string' || !value || /[\s\x00-\x1f\x7f]/.test(value)) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname || parsed.username || parsed.password) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function externalIcon() {
+  const icon = document.createElementNS(NS, 'svg');
+  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', 'M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.5');
+  icon.appendChild(path);
+  return icon;
+}
+
+function renderEventRefs(references) {
+  const list = $('eventRefs');
+  list.replaceChildren();
+  const items = Array.isArray(references) ? references : [];
+  let count = 0;
+  for (const ref of items) {
+    if (!ref || typeof ref !== 'object' || typeof ref.title !== 'string' || !ref.title.trim()) continue;
+    const href = safeUrl(ref.url);
+    if (!href) continue;
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.className = 'dads-link';
+    a.setAttribute('href', href);
+    a.setAttribute('rel', 'noopener noreferrer');
+    const label = typeof ref.publisher === 'string' && ref.publisher.trim()
+      ? ref.title.trim() + '（' + ref.publisher.trim() + '）'
+      : ref.title.trim();
+    a.textContent = label;
+    a.appendChild(externalIcon());
+    li.appendChild(a);
+    list.appendChild(li);
+    count += 1;
+  }
+  list.hidden = count === 0;
+}
+
 function showEvent(n) {
   const event = EVENTS.findLast(item => item.index <= n);
   if (!event) {
     eventCard.hidden = true;
     $('eventText').textContent = '';
+    renderEventRefs([]);
     G.eventConnector.setAttribute('visibility', 'hidden');
     G.eventMarker.setAttribute('visibility', 'hidden');
     if (announcedEvent !== null) $('eventLive').textContent = '';
@@ -329,12 +395,13 @@ function showEvent(n) {
   G.eventMarker.setAttribute('d', `M ${x} ${y - 7} L ${x + 7} ${y} L ${x} ${y + 7} L ${x - 7} ${y} Z`);
   G.eventMarker.setAttribute('aria-label', text);
   G.eventMarker.setAttribute('visibility', 'visible');
-  $('eventText').textContent = text;
-  eventCard.hidden = false;
   if (announcedEvent !== event.id) {
+    $('eventText').textContent = text;
+    renderEventRefs(event.references);
     $('eventLive').textContent = text;
     announcedEvent = event.id;
   }
+  eventCard.hidden = false;
   positionEventCard(x, y);
 }
 
