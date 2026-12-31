@@ -8,7 +8,7 @@ from pathlib import Path
 
 from snowtally import news, season
 
-MIN_DAILY_SNOWFALL_CM = 30
+MIN_DAILY_SNOWFALL_CM = 20
 NORMAL_DAILY_MULTIPLIER = 3
 VALID_SEARCH_STATUSES = ("not_searched", "matched", "not_found", "error")
 _REQUIRED_EVENT_KEYS = frozenset(
