@@ -14,8 +14,10 @@ snowtally のコードを修正するときに参照する。全体の構成、�
 ## 手元で動かす
 
 ```bash
-PYTHONPATH=src uv run python -m snowtally.fetcher > /tmp/snowtally.html
+EXA_API_KEY="..." PYTHONPATH=src uv run python -m snowtally.fetcher > /tmp/snowtally.html
 ```
+
+`EXA_API_KEY` は不要なら省略できる。その場合はニュース検索をせず、既存の検索状態を維持する。シェル履歴やコードにキーを残さないよう、ローカルではプロセス固有の環境変数として渡す。
 
 デフォルトの保存先は `data/` で、実行するとリポジトリ内の JSON が更新される。別の保存先を使う場合は `--data-dir /tmp/snowtally-data`、全月を取り直す場合は `--refresh-all` を付ける。書き出した HTML はブラウザで開ける。
 
@@ -75,7 +77,7 @@ chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --wi
 
 ## 決まりごと
 
-- **依存関係を追加しない**：ページ生成は Python の標準ライブラリだけで動く。依存関係を追加するときは Actions の実行環境も変更する
+- **依存関係を追加しない**：ページ生成と Exa への通信は Python の標準ライブラリだけで動く。依存関係を追加するときは Actions の実行環境も変更する
 - **コメント**：コードから読み取れることは書かない。理由や外部の仕様は docstring に書く
 - **時刻**：日付の判定は `season.today_jst` を使い、日本時間で行う
 - **取得回数とタイムアウト**：起動回数を増やすときは気象庁への負荷を考慮する。上限や定期実行の仕様は [ARCHITECTURE.md](ARCHITECTURE.md) にある

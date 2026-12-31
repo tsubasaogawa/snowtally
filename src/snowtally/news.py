@@ -1,11 +1,13 @@
-"""降雪イベントに関連付けるニュースの検索アダプター基盤と候補選定。
+"""降雪イベントに関連付けるニュースを Exa で検索し、候補を選定する。
 
-具体的な外部検索 API は未接続であり、SearchAdapter プロトコルを満たす
-アダプターを差し替えて使う。API キーは実行時環境でのみ扱い、ブラウザには渡さない。
+API キーは実行時環境でのみ扱い、ブラウザや保存データには渡さない。
 """
 
+import json
 import logging
+import os
 import re
+import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -22,6 +24,9 @@ QUERY_DATE_MARGIN_DAYS = 1
 LOCATION_TERM = "札幌"
 SEARCH_KEYWORDS = ("札幌", "雪", "大雪", "降雪", "寒波")
 WEATHER_TERMS = ("雪", "大雪", "降雪", "積雪", "寒波")
+EXA_SEARCH_URL = "https://api.exa.ai/search"
+EXA_TIMEOUT_SECONDS = 20
+EXA_NUM_RESULTS = 10
 VALID_KINDS = ("primary", "article")
 REFERENCE_KEYS = frozenset(
     {"url", "title", "publishedAt", "publisher", "kind", "priority", "searchedAt"}
@@ -77,9 +82,46 @@ class SearchAdapter(Protocol):
     def search(self, query: SearchQuery) -> Sequence[NewsCandidate]: ...
 
 
-def default_adapter() -> SearchAdapter | None:
-    """外部検索サービスは未確定のため、現時点では無効なまま返す。"""
-    return None
+class ExaSearchAdapter:
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        endpoint: str = EXA_SEARCH_URL,
+        timeout: float = EXA_TIMEOUT_SECONDS,
+    ):
+        if not isinstance(api_key, str) or not api_key.strip():
+            raise ValueError("Exa API キーが空である")
+        if timeout <= 0:
+            raise ValueError("Exa のタイムアウトは正の数でなければならない")
+        self._api_key = api_key.strip()
+        self._endpoint = endpoint
+        self._timeout = timeout
+
+    def search(self, query: SearchQuery) -> Sequence[NewsCandidate]:
+        request = urllib.request.Request(
+            self._endpoint,
+            data=json.dumps(_exa_payload(query), ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self._api_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            try:
+                payload = json.loads(response.read().decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError("Exa API の応答が JSON 形式でない") from exc
+        return _exa_candidates(payload)
+
+
+def default_adapter(api_key: str | None = None) -> SearchAdapter | None:
+    key = os.environ.get("EXA_API_KEY") if api_key is None else api_key
+    if not isinstance(key, str) or not key.strip():
+        return None
+    return ExaSearchAdapter(key)
 
 
 def is_safe_url(value) -> bool:
@@ -133,6 +175,66 @@ def build_query(event: dict) -> SearchQuery:
         end_date=end.isoformat(),
         keywords=SEARCH_KEYWORDS,
     )
+
+
+def _exa_payload(query: SearchQuery) -> dict:
+    domains = list(dict.fromkeys(domain for rule in SOURCE_RULES for domain in rule.domains))
+    return {
+        "query": (
+            f"{query.location}で、{query.start_date}から{query.end_date}の間に発表された"
+            "雪・大雪・降雪・寒波に関する一次情報またはニュース記事を探してください。"
+        ),
+        "type": "auto",
+        "numResults": EXA_NUM_RESULTS,
+        "includeDomains": domains,
+        "startPublishedDate": f"{query.start_date}T00:00:00+09:00",
+        "endPublishedDate": f"{query.end_date}T23:59:59+09:00",
+        "contents": {"highlights": True},
+    }
+
+
+def _exa_candidates(payload) -> list[NewsCandidate]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+        raise ValueError("Exa API の応答に results がない")
+
+    candidates = []
+    for item in payload["results"]:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url")
+        title = item.get("title")
+        published_at = _exa_published_date(item.get("publishedDate"))
+        if not isinstance(url, str) or not isinstance(title, str) or published_at is None:
+            continue
+        highlights = item.get("highlights", [])
+        if isinstance(highlights, str):
+            metadata = highlights
+        elif isinstance(highlights, list):
+            metadata = " ".join(value for value in highlights if isinstance(value, str))
+        else:
+            metadata = ""
+        candidates.append(
+            NewsCandidate(
+                url=url,
+                title=title,
+                published_at=published_at,
+                metadata=metadata,
+            )
+        )
+    return candidates
+
+
+def _exa_published_date(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date().isoformat()
+    except ValueError:
+        return None
 
 
 def filter_and_select(

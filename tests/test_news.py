@@ -1,4 +1,6 @@
 import logging
+import json
+from urllib.request import Request
 
 import pytest
 
@@ -29,6 +31,91 @@ class FakeAdapter:
         if self.error is not None:
             raise self.error
         return self.candidates
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+    def read(self):
+        return json.dumps(self.payload).encode("utf-8")
+
+
+def test_default_adapter_reads_api_key_only_from_environment(monkeypatch):
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    assert news.default_adapter() is None
+
+    monkeypatch.setenv("EXA_API_KEY", "test-secret")
+    assert isinstance(news.default_adapter(), news.ExaSearchAdapter)
+
+    assert news.default_adapter("   ") is None
+
+
+def test_exa_adapter_builds_authenticated_request_and_maps_results(monkeypatch):
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return FakeResponse(
+            {
+                "results": [
+                    {
+                        "url": "https://www.jma.go.jp/bosai/info/1",
+                        "title": "札幌で大雪",
+                        "publishedDate": "2026-12-25T15:30:00.000Z",
+                        "highlights": ["札幌を中心に大雪", "交通への影響"],
+                    },
+                    {
+                        "url": "https://example.com/no-date",
+                        "title": "日付なし",
+                    },
+                ]
+            }
+        )
+
+    monkeypatch.setattr(news.urllib.request, "urlopen", fake_urlopen)
+    candidates = news.ExaSearchAdapter("test-secret").search(news.build_query(sample_event()))
+
+    assert candidates == [
+        news.NewsCandidate(
+            url="https://www.jma.go.jp/bosai/info/1",
+            title="札幌で大雪",
+            published_at="2026-12-25",
+            metadata="札幌を中心に大雪 交通への影響",
+        )
+    ]
+    request, timeout = requests[0]
+    assert isinstance(request, Request)
+    assert request.get_header("Authorization") == "Bearer test-secret"
+    assert request.get_header("Content-type") == "application/json"
+    assert timeout == news.EXA_TIMEOUT_SECONDS
+    body = json.loads(request.data)
+    assert body["type"] == "auto"
+    assert body["numResults"] == news.EXA_NUM_RESULTS
+    assert body["startPublishedDate"] == "2026-12-24T00:00:00+09:00"
+    assert body["endPublishedDate"] == "2026-12-27T23:59:59+09:00"
+    assert body["includeDomains"] == [
+        domain for rule in news.SOURCE_RULES for domain in rule.domains
+    ]
+    assert body["contents"] == {"highlights": True}
+    assert "test-secret" not in request.data.decode("utf-8")
+
+
+def test_exa_adapter_rejects_invalid_response(monkeypatch):
+    monkeypatch.setattr(
+        news.urllib.request,
+        "urlopen",
+        lambda request, timeout: FakeResponse({"unexpected": []}),
+    )
+
+    with pytest.raises(ValueError, match="results"):
+        news.ExaSearchAdapter("test-secret").search(news.build_query(sample_event()))
 
 
 @pytest.mark.parametrize(
