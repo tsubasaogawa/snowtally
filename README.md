@@ -30,4 +30,6 @@ gh workflow run pages.yml --ref main -f refresh_all=true
 gh workflow enable pages.yml
 ```
 
+ニュース検索には Exa Search API を使う。リポジトリの Settings → Secrets and variables → Actions に、Exa の API キーを `EXA_API_KEY` という Repository secret として登録する。キーはワークフローの実行時環境だけに渡し、HTML や `data/` へ書き出さない。未設定の場合は気象データの更新とページ生成だけを続け、既存のニュース参照は保持する。
+
 GitHub Pages のキャッシュ反映時間は指定できない。配信の制約は [GitHub Pages の利用上限](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) も参照する。

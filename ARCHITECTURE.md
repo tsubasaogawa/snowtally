@@ -117,9 +117,9 @@ GitHub Actions の定期実行は UTC の `10 3 * 1-5,10-12 *`、すなわち 10
 
 注釈対象は、日別降雪量が 15 cm 以上で、その月の平年日別量の 3 倍以上の日である。平年日別量は月別平年値をその月の日数で割る。連続する対象日は 1 件にまとめ、開始日、終了日、合計降雪量、最大日降雪量を保存する。この条件は気象学上の定義ではない。
 
-現在は外部ニュース検索 API が未接続であり、`news.default_adapter()` は `None` を返す。`events.merge_cache` は開始日・終了日・合計降雪量・最大日降雪量が一致するイベントだけ既存の検索結果 (`searchStatus` と `references`) を引き継ぎ、期間の延長や観測値の訂正があったイベントは `not_searched` に戻す。アダプター接続後は、通常実行では `not_searched` と `error` のイベントだけ検索し、`--refresh-all` 時は全イベントを再検索する。再検索が一時的なエラーで失敗した場合、既に `matched` なイベントの参照情報は保持する。
+ニュース検索には Exa Search API を使う。`news.default_adapter()` は実行環境の `EXA_API_KEY` があると Exa 用アダプターを返し、ない場合は `None` を返す。`events.merge_cache` は開始日・終了日・合計降雪量・最大日降雪量が一致するイベントだけ既存の検索結果 (`searchStatus` と `references`) を引き継ぎ、期間の延長や観測値の訂正があったイベントは `not_searched` に戻す。通常実行では `not_searched` と `error` のイベントだけ検索し、`--refresh-all` 時は全イベントを再検索する。再検索が一時的なエラーで失敗した場合、既に `matched` なイベントの参照情報は保持する。
 
-破損した `data/events/YYYY.json` がある場合は、`monthly.read` と同様に `ValueError` で停止する。参照 URL は Python 側とブラウザ側の両方で `http` / `https` 形式を検証し、記事タイトルは HTML へ安全に埋め込んだうえで `textContent` で描画する。API キーは実行環境でのみ扱い、ブラウザには渡さない。
+破損した `data/events/YYYY.json` がある場合は、`monthly.read` と同様に `ValueError` で停止する。参照 URL は Python 側とブラウザ側の両方で `http` / `https` 形式を検証し、記事タイトルは HTML へ安全に埋め込んだうえで `textContent` で描画する。API キーは GitHub Actions の Repository secret を実行環境に注入して扱い、リクエストの認証ヘッダー以外、ログ、ブラウザ、保存データには渡さない。
 
 ## 気象イベント注釈に関連付けるニュースの選定ルール
 
