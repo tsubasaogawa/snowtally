@@ -58,14 +58,14 @@ def test_initial_build_saves_months_and_next_build_reuses_history(tmp_path, monk
 
 
 def test_build_saves_and_embeds_current_events(tmp_path, monkeypatch):
-    calls = mock_fetch(monkeypatch, {(2026, 10): {1: 30, 2: 40, 3: 0}})
+    calls = mock_fetch(monkeypatch, {(2026, 10): {1: 20, 2: 30, 3: 0}})
 
     page = fetcher.build_page(date(2026, 10, 4), tmp_path)
     path = tmp_path / "events" / "2026.json"
     saved_events = json.loads(path.read_text(encoding="utf-8"))
     assert saved_events["seasonStartYear"] == 2026
     assert saved_events["events"] == embedded(page)["events"]
-    assert saved_events["events"][0]["totalSnowfallCm"] == 70
+    assert saved_events["events"][0]["totalSnowfallCm"] == 50
     before = path.stat().st_mtime_ns
 
     fetcher.build_page(date(2026, 10, 4), tmp_path)
@@ -74,7 +74,7 @@ def test_build_saves_and_embeds_current_events(tmp_path, monkeypatch):
 
 
 def test_corrected_observations_replace_stale_events(tmp_path, monkeypatch):
-    values = {(2026, 10): {1: 30}}
+    values = {(2026, 10): {1: 20}}
     mock_fetch(monkeypatch, values)
     fetcher.build_page(date(2026, 10, 2), tmp_path)
     values[(2026, 10)] = {1: 0}
@@ -247,7 +247,7 @@ def test_build_preserves_cached_references_and_escapes_script_data(tmp_path, mon
                 )
             ]
 
-    mock_fetch(monkeypatch, {(2026, 10): {1: 30, 2: 0}})
+    mock_fetch(monkeypatch, {(2026, 10): {1: 20, 2: 0}})
     adapter = Adapter()
 
     page = fetcher.build_page(date(2026, 10, 3), tmp_path, news_adapter=adapter)
@@ -270,7 +270,7 @@ def test_build_continues_when_news_adapter_fails(tmp_path, monkeypatch):
         def search(self, query):
             raise RuntimeError("network down")
 
-    mock_fetch(monkeypatch, {(2026, 10): {1: 30}})
+    mock_fetch(monkeypatch, {(2026, 10): {1: 20}})
     page = fetcher.build_page(date(2026, 10, 2), tmp_path, news_adapter=FailingAdapter())
     assert embedded(page)["events"][0]["searchStatus"] == "error"
     assert json.loads((tmp_path / "events" / "2026.json").read_text(encoding="utf-8"))["events"][0]["searchStatus"] == "error"
