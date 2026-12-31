@@ -1,5 +1,34 @@
 {
   "version": 1,
   "seasonStartYear": 2026,
-  "events": []
+  "events": [
+    {
+      "id": "2026-12-26",
+      "startDate": "2026-12-26",
+      "endDate": "2026-12-26",
+      "totalSnowfallCm": 27,
+      "peakDailySnowfallCm": 27,
+      "searchStatus": "matched",
+      "references": [
+        {
+          "url": "https://news.web.nhk/newsweb/na/nd-20261226de98237",
+          "title": "大雪受けて札幌市が会議 排雪作業の前倒しも検討 | NHKニュース",
+          "publishedAt": "2026-12-26",
+          "publisher": "NHK",
+          "kind": "article",
+          "priority": 2,
+          "searchedAt": "2026-12-31T16:51:58+09:00"
+        },
+        {
+          "url": "https://www.yomiuri.co.jp/national/20261226-GYT1T00173/",
+          "title": "北海道で暴風雪、札幌駅と新千歳空港を結ぶ快速エアポートなどＪＲの２１２本運休 : 読売新聞",
+          "publishedAt": "2026-12-26",
+          "publisher": "読売新聞",
+          "kind": "article",
+          "priority": 3,
+          "searchedAt": "2026-12-31T16:51:58+09:00"
+        }
+      ]
+    }
+  ]
 }
