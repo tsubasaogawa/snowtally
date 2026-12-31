@@ -54,4 +54,5 @@ def test_render_embeds_data_as_json():
         "months": [10, 11, 12, 1, 2, 3, 4],
         "normals": [1, 30, 113, 137, 116, 74, 6],
         "daily": [0, 0, 5],
+        "events": [],
     }

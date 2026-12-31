@@ -7,24 +7,41 @@ from calendar import monthrange
 from datetime import date, timedelta
 from pathlib import Path
 
-from snowtally import jma, monthly, season
+from snowtally import events, jma, monthly, news, season
 
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
 
 
-def render(start_year, daily):
+def _embed_json(data):
+    """script 要素内で </script> 等が解釈されないよう危険な文字をエスケープする。"""
+    return (
+        json.dumps(data, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+def render(start_year, daily, found_events=None):
+    if found_events is None:
+        found_events = events.detect(start_year, daily)
     data = {
         "startYear": start_year,
         "months": season.MONTHS,
         "normals": season.SAPPORO_MONTHLY_NORMALS_CM,
         "daily": daily,
+        "events": found_events,
     }
-    return PAGE.replace("__DATA__", json.dumps(data))
+    return PAGE.replace("__DATA__", _embed_json(data))
 
 
-def build_page(today, data_dir=Path("data"), refresh_all=False):
+def build_page(today, data_dir=Path("data"), refresh_all=False, news_adapter=None):
     data_dir = Path(data_dir)
     start_year = season.season_start_year(today)
+    events_path = events.path_for(data_dir, start_year)
+    cached_events = events.read(events_path, start_year) if events_path.exists() else []
     snowfall = {}
     updates = {}
     yesterday = today - timedelta(days=1)
@@ -43,7 +60,13 @@ def build_page(today, data_dir=Path("data"), refresh_all=False):
         for day, cm in daily.items():
             snowfall[date(year, month, day)] = cm
 
-    page = render(start_year, season.daily_series(start_year, snowfall))
+    daily = season.daily_series(start_year, snowfall)
+    detected = events.detect(start_year, daily)
+    merged = events.merge_cache(detected, cached_events)
+    adapter = news.default_adapter() if news_adapter is None else news_adapter
+    found_events = news.enrich_events(merged, adapter, refresh_all=refresh_all)
+    page = render(start_year, daily, found_events)
+    updates[events_path] = events.serialize(start_year, found_events)
     for path, content in updates.items():
         if not path.exists() or path.read_text(encoding="utf-8") != content:
             path.parent.mkdir(parents=True, exist_ok=True)
