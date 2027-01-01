@@ -56,3 +56,12 @@ def test_render_embeds_data_as_json():
         "daily": [0, 0, 5],
         "events": [],
     }
+
+
+def test_render_keeps_monthly_table_collapsed_by_default():
+    page = fetcher.render(2026, [0, 0, 5])
+
+    assert page.count("<details class=\"monthly\">") == 1
+    monthly = page.split('<details class="monthly">', 1)[1].split("</details>", 1)[0]
+    assert '<summary><h2 class="dads-heading" data-size="24">月別の値</h2></summary>' in monthly
+    assert '<table class="dads-table" id="tbl"></table>' in monthly

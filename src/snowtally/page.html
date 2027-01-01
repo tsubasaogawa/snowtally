@@ -77,7 +77,7 @@ section { display: flex; flex-direction: column; gap: var(--s2); }
   border-radius: calc(8 / 16 * 1rem); border: 1px solid currentcolor; background: var(--white); color: var(--blue-900); cursor: pointer;
 }
 .dads-button:active { color: var(--blue-1200); }
-.dads-button:focus-visible, .ctl input[type=range]:focus-visible {
+.dads-button:focus-visible, .ctl input[type=range]:focus-visible, .monthly > summary:focus-visible {
   outline: 4px solid var(--black); outline-offset: 2px; box-shadow: 0 0 0 2px var(--yellow-300);
 }
 
@@ -117,6 +117,9 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
 .tip { z-index: 2; }
 
 .scroll { overflow-x: auto; }
+.monthly > summary { min-height: calc(44 / 16 * 1rem); cursor: pointer; }
+.monthly > summary .dads-heading { display: inline; }
+.monthly[open] > .scroll { margin-top: var(--s2); }
 .dads-table { border-collapse: collapse; width: 100%; font-size: calc(16 / 16 * 1rem); font-variant-numeric: tabular-nums; }
 .dads-table th, .dads-table td { padding: var(--s1) var(--s2); text-align: right; white-space: nowrap; border-bottom: 1px solid var(--gray-200); }
 .dads-table th:first-child, .dads-table td:first-child { text-align: left; }
@@ -184,8 +187,10 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
   </section>
 
   <section>
-    <h2 class="dads-heading" data-size="24">月別の値</h2>
-    <div class="scroll"><table class="dads-table" id="tbl"></table></div>
+    <details class="monthly">
+      <summary><h2 class="dads-heading" data-size="24">月別の値</h2></summary>
+      <div class="scroll"><table class="dads-table" id="tbl"></table></div>
+    </details>
   </section>
 
   <section>
