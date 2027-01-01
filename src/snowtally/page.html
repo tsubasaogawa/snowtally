@@ -77,10 +77,23 @@ footer { max-width: calc(1024 / 16 * 1rem); margin: 0 auto; padding: var(--s2); 
 .dads-heading[data-size="24"] { font-size: calc(20 / 16 * 1rem); line-height: 1.5; letter-spacing: 0.02em; }
 .lead { margin-top: var(--s1); color: var(--gray-700); max-width: 40em; }
 
+.summary { display: flex; flex-direction: column; gap: var(--s3); }
 .figures { margin: 0; max-width: calc(480 / 16 * 1rem); border-top: 1px solid var(--gray-600); }
 .figures div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); padding: var(--s1) 0; border-bottom: 1px solid var(--gray-200); }
 .figures dt { display: flex; align-items: center; gap: var(--s1); }
 .figures dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.consumption { min-width: 0; }
+.consumption h3 { margin: 0; font-size: calc(20 / 16 * 1rem); }
+.consumption p { font-size: calc(16 / 16 * 1rem); }
+.consumption-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+.consumption-marker { position: relative; height: calc(24 / 16 * 1rem); font-size: calc(14 / 16 * 1rem); }
+.consumption-marker span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.consumption-chart { height: calc(32 / 16 * 1rem); }
+.consumption-track { fill: none; stroke: var(--gray-600); }
+.consumption-base { fill: var(--winter); }
+.consumption-excess { fill: var(--blue-900); }
+.consumption-line { stroke: var(--black); stroke-width: 2; }
+.consumption-scale { display: flex; justify-content: space-between; font-size: calc(14 / 16 * 1rem); font-variant-numeric: tabular-nums; }
 .notes { margin: 0; padding-left: 1.5em; max-width: 44em; }
 .key { flex: none; display: inline-block; width: calc(24 / 16 * 1rem); height: 0; border-top: 3px solid var(--winter); }
 .key.n { border-top-color: var(--normal); border-top-style: dashed; }
@@ -164,9 +177,15 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
   .dads-heading[data-size="36"] { font-size: calc(36 / 16 * 1rem); line-height: 1.4; }
   .dads-heading[data-size="24"] { font-size: calc(24 / 16 * 1rem); }
   .ctl { flex: 1 1 calc(420 / 16 * 1rem); justify-content: flex-end; }
+  .summary { flex-direction: row; }
+  .summary > * { flex: 1 1 0; min-width: 0; }
 }
 @media (forced-colors: active) {
   .key { border-top-color: CanvasText; }
+  .consumption-track { stroke: CanvasText; }
+  .consumption-base { fill: CanvasText; }
+  .consumption-excess { fill: Canvas; stroke: CanvasText; stroke-dasharray: 4 2; }
+  .consumption-line { stroke: CanvasText; }
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   #snow { display: none; }
@@ -201,12 +220,27 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
       </div>
       <span class="sr-only" id="eventLive" aria-live="polite" aria-atomic="true"></span>
     </div>
-    <dl class="figures" id="figures">
-      <div><dt><i class="key"></i><span><span id="kDate"></span> まで</span></dt><dd><span id="vWinter"></span> cm</dd></div>
-      <div><dt><i class="key n"></i>平年</dt><dd>約 <span id="vNormal"></span> cm</dd></div>
-      <div><dt>平年との差</dt><dd><span id="vDiff"></span> cm</dd></div>
-      <div><dt>平年比</dt><dd id="vRatio"></dd></div>
-    </dl>
+    <div class="summary">
+      <dl class="figures" id="figures">
+        <div><dt><i class="key"></i><span><span id="kDate"></span> まで</span></dt><dd><span id="vWinter"></span> cm</dd></div>
+        <div><dt><i class="key n"></i>平年</dt><dd>約 <span id="vNormal"></span> cm</dd></div>
+        <div><dt>平年との差</dt><dd><span id="vDiff"></span> cm</dd></div>
+        <div><dt>平年比</dt><dd id="vRatio"></dd></div>
+      </dl>
+      <div class="consumption" id="consumption">
+        <h3>消化率</h3>
+        <p>平年のひと冬の合計 <span id="consumptionNormal"></span> cm に対して</p>
+        <p class="consumption-value" id="consumptionValue"></p>
+        <div class="consumption-marker" aria-hidden="true"><span id="consumptionMarker">100%</span></div>
+        <svg class="consumption-chart" id="consumptionChart" viewBox="0 0 1000 40" preserveAspectRatio="none" role="img">
+          <rect class="consumption-track" x="1" y="6" width="998" height="28" vector-effect="non-scaling-stroke"/>
+          <rect class="consumption-base" id="consumptionBase" x="1" y="6" height="28"/>
+          <rect class="consumption-excess" id="consumptionExcess" y="6" height="28" vector-effect="non-scaling-stroke"/>
+          <line class="consumption-line" id="consumptionLine" y1="0" y2="40" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <div class="consumption-scale" aria-hidden="true"><span>0%</span><span id="consumptionMax"></span></div>
+      </div>
+    </div>
   </section>
 
   <section>
@@ -281,7 +315,9 @@ if (HAS_WINTER) {
   svg.setAttribute('aria-label', '札幌の累計降雪量の折れ線グラフ。平年のひと冬の合計は ' + NORMAL_TOTAL + ' cm');
   $('ctl').hidden = true;
   $('figures').hidden = true;
+  $('consumption').hidden = true;
 }
+$('consumptionNormal').textContent = NORMAL_TOTAL;
 
 let G = null, current = LAST, announcedEvent = null;
 function build() {
@@ -350,6 +386,20 @@ function show(n) {
   const diff = Math.round(w - nm);
   $('vDiff').textContent = (diff > 0 ? '+' : '') + diff;
   $('vRatio').textContent = nm >= 5 ? Math.round(w / nm * 100) + '%' : '-';
+  const ratio = w / NORMAL_TOTAL * 100, rounded = Math.round(ratio);
+  const max = Math.max(125, Math.ceil(ratio / 25) * 25);
+  const label = rounded + '%' + (rounded > 100 ? ' (+' + (rounded - 100) + '%)' : '');
+  const marker = 1 + 998 * 100 / max;
+  $('consumptionValue').textContent = ymd(p) + ' まで ' + label;
+  $('consumptionChart').setAttribute('aria-label', ymd(p) + ' までの累計降雪量は ' + w
+    + ' cm、平年のひと冬の合計は ' + NORMAL_TOTAL + ' cm、消化率は ' + label);
+  $('consumptionBase').setAttribute('width', 998 * Math.min(ratio, 100) / max);
+  $('consumptionExcess').setAttribute('x', marker);
+  $('consumptionExcess').setAttribute('width', 998 * Math.max(0, ratio - 100) / max);
+  $('consumptionLine').setAttribute('x1', marker);
+  $('consumptionLine').setAttribute('x2', marker);
+  $('consumptionMarker').style.left = 'clamp(2ch, ' + (marker / 10) + '%, calc(100% - 2ch))';
+  $('consumptionMax').textContent = max + '%';
   showEvent(n);
 }
 
