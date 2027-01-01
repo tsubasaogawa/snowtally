@@ -22,7 +22,6 @@ MAX_REFERENCES = 2
 DATE_MARGIN_DAYS = 2
 QUERY_DATE_MARGIN_DAYS = 1
 LOCATION_TERM = "札幌"
-SEARCH_KEYWORDS = ("札幌", "雪", "大雪", "降雪", "寒波")
 WEATHER_TERMS = ("雪", "大雪", "降雪", "積雪", "寒波")
 EXA_SEARCH_URL = "https://api.exa.ai/search"
 EXA_TIMEOUT_SECONDS = 20
@@ -66,7 +65,6 @@ class SearchQuery:
     location: str
     start_date: str
     end_date: str
-    keywords: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -173,7 +171,6 @@ def build_query(event: dict) -> SearchQuery:
         location=LOCATION_TERM,
         start_date=start.isoformat(),
         end_date=end.isoformat(),
-        keywords=SEARCH_KEYWORDS,
     )
 
 

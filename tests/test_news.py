@@ -257,4 +257,3 @@ def test_build_query_uses_one_day_margin():
     assert query.location == "札幌"
     assert query.start_date == "2026-12-24"
     assert query.end_date == "2026-12-27"
-    assert query.keywords == news.SEARCH_KEYWORDS
