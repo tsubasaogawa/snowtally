@@ -65,3 +65,12 @@ def test_render_keeps_monthly_table_collapsed_by_default():
     monthly = page.split('<details class="monthly">', 1)[1].split("</details>", 1)[0]
     assert '<summary><h2 class="dads-heading" data-size="24">月別の値</h2></summary>' in monthly
     assert '<table class="dads-table" id="tbl"></table>' in monthly
+
+
+def test_render_supports_system_dark_mode():
+    page = fetcher.render(2026, [0, 0, 5])
+
+    assert '<meta name="color-scheme" content="light dark">' in page
+    assert "color-scheme: light dark;" in page
+    assert "@media (prefers-color-scheme: dark)" in page
+    assert "--white: #121212;" in page
