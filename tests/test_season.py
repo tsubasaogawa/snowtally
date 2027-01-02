@@ -1,5 +1,7 @@
 import json
 from datetime import date
+from pathlib import Path
+
 import pytest
 
 from snowtally import fetcher, season
@@ -56,6 +58,19 @@ def test_render_embeds_data_as_json():
         "daily": [0, 0, 5],
         "events": [],
     }
+
+
+def test_render_inlines_assets_without_replacing_placeholders_in_data():
+    title = "__CSS__ __JS__ __SNOW_JS__ __DATA__ </script>"
+    page = fetcher.render(2026, [], [{"title": title}])
+    embedded = page.split("const DATA = ", 1)[1].split(";\n", 1)[0]
+    source_dir = Path(fetcher.__file__).parent
+
+    assert json.loads(embedded)["events"][0]["title"] == title
+    assert "</script>" not in embedded
+    assert f"<style>\n{(source_dir / 'page.css').read_text(encoding='utf-8')}</style>" in page
+    assert f"\n{(source_dir / 'page.js').read_text(encoding='utf-8')}</script>" in page
+    assert f'<script type="module">\n{(source_dir / "snow.js").read_text(encoding="utf-8")}</script>' in page
 
 
 def test_render_keeps_monthly_table_collapsed_by_default():
