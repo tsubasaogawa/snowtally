@@ -38,19 +38,31 @@ def browser():
     return executable
 
 
-def render_result(browser, tmp_path, daily, script, events=None, window_size=None):
+def render_result(
+    browser,
+    tmp_path,
+    daily,
+    script,
+    events=None,
+    window_size=None,
+    head_script=None,
+    virtual_time_budget=3000,
+):
     page = fetcher.render(2026, daily, events or [])
     page = page.replace(
         '"normals": [1, 30, 113, 137, 116, 74, 6]',
         '"normals": [400, 0, 0, 0, 0, 0, 0]',
     )
+    if head_script:
+        page = page.replace("<head>", f"<head><script>{head_script}</script>", 1)
     page = page.replace("</body>", f"<script>{script}</script></body>")
     path = tmp_path / "page.html"
     path.write_text(page, encoding="utf-8")
     args = [
         browser, "--headless", "--no-sandbox", "--disable-gpu",
         "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND",
-        f"--user-data-dir={tmp_path / 'profile'}", "--virtual-time-budget=3000",
+        f"--user-data-dir={tmp_path / 'profile'}",
+        f"--virtual-time-budget={virtual_time_budget}",
     ]
     if window_size:
         args.append(f"--window-size={window_size}")
@@ -155,22 +167,25 @@ def test_event_card_layout_by_viewport(
         tmp_path,
         [0, 5, 27, 3],
         """
-        const card = $('eventCard');
-        const chartRect = $('chart').getBoundingClientRect();
-        const cardRect = card.getBoundingClientRect();
-        document.body.dataset.testResult = JSON.stringify({
-          hidden: card.hidden,
-          position: getComputedStyle(card).position,
-          leftStyle: card.style.left,
-          topStyle: card.style.top,
-          chartBottom: chartRect.bottom,
-          cardTop: cardRect.top,
-          markerVisibility: G.eventMarker.getAttribute('visibility'),
-          connectorVisibility: G.eventConnector.getAttribute('visibility'),
-        });
+        setTimeout(() => {
+          const card = $('eventCard');
+          const chartRect = $('chart').getBoundingClientRect();
+          const cardRect = card.getBoundingClientRect();
+          document.body.dataset.testResult = JSON.stringify({
+            hidden: card.hidden,
+            position: getComputedStyle(card).position,
+            leftStyle: card.style.left,
+            topStyle: card.style.top,
+            chartBottom: chartRect.bottom,
+            cardTop: cardRect.top,
+            markerVisibility: G.eventMarker.getAttribute('visibility'),
+            connectorVisibility: G.eventConnector.getAttribute('visibility'),
+          });
+        }, 2800);
         """,
         events=SAMPLE_EVENT,
         window_size=window_size,
+        virtual_time_budget=3500,
     )
     assert result["hidden"] is False
     assert result["position"] == expected_position
@@ -183,3 +198,172 @@ def test_event_card_layout_by_viewport(
     else:
         assert result["leftStyle"] != ""
         assert result["topStyle"] != ""
+
+
+def test_autoplay_runs_two_stages_and_triggers_finale(browser, tmp_path):
+    result = render_result(
+        browser,
+        tmp_path,
+        [20, 40, 60, 80],
+        """
+        const initial = {
+          phase,
+          slider: +slider.value,
+          base: +$('consumptionBase').getAttribute('width'),
+        };
+        let burst = null;
+        let celebrateClass = null;
+        addEventListener('snowtally:burst', ev => {
+          burst = ev.detail;
+          celebrateClass = $('consumptionStage').className;
+        });
+        setTimeout(() => {
+          document.body.dataset.testResult = JSON.stringify({
+            initial,
+            finalPhase: phase,
+            finalSlider: +slider.value,
+            finalBase: +$('consumptionBase').getAttribute('width'),
+            finalValue: $('consumptionValue').textContent,
+            burst,
+            celebrateClass,
+            cleanedClass: $('consumptionStage').className,
+          });
+        }, 4500);
+        """,
+        virtual_time_budget=5000,
+    )
+    assert result["initial"]["phase"] == "trend"
+    assert result["initial"]["slider"] == 0
+    assert result["initial"]["base"] == 0
+    assert result["finalPhase"] == "done"
+    assert result["finalSlider"] == 3
+    assert result["finalBase"] == pytest.approx(998 * 50 / 125)
+    assert result["finalValue"] == "2026/10/04 まで 50%"
+    assert result["burst"] == {"excess": False, "intensity": 1}
+    assert "is-celebrate" in result["celebrateClass"]
+    assert "is-celebrate-excess" not in result["celebrateClass"]
+    assert "is-celebrate" not in result["cleanedClass"]
+
+
+def test_autoplay_respects_reduced_motion(browser, tmp_path):
+    result = render_result(
+        browser,
+        tmp_path,
+        [20, 40, 60, 80],
+        """
+        document.body.dataset.testResult = JSON.stringify({
+          phase,
+          slider: +slider.value,
+          base: +$('consumptionBase').getAttribute('width'),
+          value: $('consumptionValue').textContent,
+          stageClass: $('consumptionStage').className,
+        });
+        """,
+        head_script="""
+        const orig = window.matchMedia.bind(window);
+        window.matchMedia = q => q.includes('prefers-reduced-motion')
+          ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} }
+          : orig(q);
+        """,
+        virtual_time_budget=1000,
+    )
+    assert result["phase"] == "done"
+    assert result["slider"] == 3
+    assert result["base"] == pytest.approx(998 * 50 / 125)
+    assert result["value"] == "2026/10/04 まで 50%"
+    assert "is-celebrate" not in result["stageClass"]
+
+
+def test_slider_input_cancels_autoplay_and_syncs_consumption(browser, tmp_path):
+    result = render_result(
+        browser,
+        tmp_path,
+        [0, 100, 100, 100],
+        """
+        let burstCount = 0;
+        addEventListener('snowtally:burst', () => { burstCount += 1; });
+        slider.value = 1;
+        slider.dispatchEvent(new Event('input'));
+        setTimeout(() => {
+          document.body.dataset.testResult = JSON.stringify({
+            phase,
+            slider: +slider.value,
+            winter: $('vWinter').textContent,
+            base: +$('consumptionBase').getAttribute('width'),
+            value: $('consumptionValue').textContent,
+            burstCount,
+          });
+        }, 3500);
+        """,
+        virtual_time_budget=4000,
+    )
+    assert result["phase"] == "done"
+    assert result["slider"] == 1
+    assert result["winter"] == "100"
+    assert result["base"] == pytest.approx(998 * 25 / 125)
+    assert result["value"] == "2026/10/02 まで 25%"
+    assert result["burstCount"] == 0
+
+
+def test_excess_consumption_triggers_excess_celebration(browser, tmp_path):
+    result = render_result(
+        browser,
+        tmp_path,
+        [200, 250],
+        """
+        let burst = null;
+        let celebrateClass = null;
+        addEventListener('snowtally:burst', ev => {
+          burst = ev.detail;
+          celebrateClass = $('consumptionStage').className;
+        });
+        setTimeout(() => {
+          document.body.dataset.testResult = JSON.stringify({
+            phase,
+            value: $('consumptionValue').textContent,
+            excess: +$('consumptionExcess').getAttribute('width'),
+            burst,
+            celebrateClass,
+          });
+        }, 4200);
+        """,
+        virtual_time_budget=4500,
+    )
+    assert result["phase"] == "done"
+    assert result["value"] == "2026/10/02 まで 113% (+13%)"
+    assert result["excess"] == pytest.approx(998 * 12.5 / 125)
+    assert result["burst"] == {"excess": True, "intensity": 1.8}
+    assert "is-celebrate-excess" in result["celebrateClass"]
+
+
+def test_replay_button_uses_sync_playback_without_finale(browser, tmp_path):
+    result = render_result(
+        browser,
+        tmp_path,
+        [100, 100, 100, 100],
+        """
+        let bursts = 0;
+        addEventListener('snowtally:burst', () => { bursts += 1; });
+        slider.value = 0;
+        slider.dispatchEvent(new Event('input'));
+        $('play').click();
+        setTimeout(() => {
+          document.body.dataset.testResult = JSON.stringify({
+            phase,
+            slider: +slider.value,
+            winter: $('vWinter').textContent,
+            value: $('consumptionValue').textContent,
+            bursts,
+            stageClass: $('consumptionStage').className,
+          });
+        }, 6500);
+        """,
+        virtual_time_budget=7000,
+    )
+    assert result["phase"] == "done"
+    assert result["slider"] == 3
+    assert result["winter"] == "400"
+    assert result["value"] == "2026/10/04 まで 100%"
+    assert result["bursts"] == 0
+    assert "is-celebrate" not in result["stageClass"]
+    assert "is-celebrate-excess" not in result["stageClass"]
