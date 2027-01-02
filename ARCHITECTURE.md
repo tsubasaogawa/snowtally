@@ -30,7 +30,10 @@ flowchart LR
 | `src/snowtally/events.py` | 日別値から注釈対象の期間を検出し、保存済みキャッシュの検証・統合と JSON 直列化を行う |
 | `src/snowtally/news.py` | ニュース検索アダプター基盤、媒体優先度による絞り込み、参照 URL 検証を行う |
 | `src/snowtally/fetcher.py` | 保存済みデータの再利用と再取得を判断し、注釈データと HTML を安全に組み立て、変更のある JSON だけを書き出す |
-| `src/snowtally/page.html` | CSS と JavaScript を含む単一ページのテンプレートで、`__DATA__` を観測データの JSON で置き換える |
+| `src/snowtally/page.html` | ページの HTML テンプレート。データと CSS、JavaScript の埋め込み位置を持つ |
+| `src/snowtally/page.css` | ページのスタイル |
+| `src/snowtally/page.js` | 累計の集計、グラフの描画、操作 |
+| `src/snowtally/snow.js` | Three.js による雪の演出 |
 | `data/YYYY-MM.json` | 取得した月ごとの日別降雪量を保存する |
 | `data/events/YYYY.json` | その年に始まる冬の注釈対象を保存する |
 | GitHub Pages | 生成した `_site/index.html` を静的配信する |
@@ -42,7 +45,9 @@ flowchart LR
 1. `fetcher.build_page` が `season.today_jst` から日本時間の当日を求め、`season.months_to_fetch` でひと冬の初めから前日が属する月までを対象月として列挙する。あわせて保存済みの `data/events/YYYY.json` があれば `events.read` で検証して読み込む。
 2. 対象月ごとに保存済みの `data/YYYY-MM.json` があれば `monthly.read` で検証して読み込む。前日が属する月、未保存の月、および月末日までの値が揃っていない月は、`jma.fetch_daily_page` で取得し、`jma.parse_daily_snowfall` で日別値へ変換する。
 3. その他の保存済み月は再取得せずに再利用する。取得した月は丸ごと新しい値で置き換える。
-4. `season.daily_series` が月別データを 10 月 1 日から最後の観測日までの配列へ変換する。`events.detect` で注釈対象を検出し、`events.merge_cache` で期間と観測値が一致する既存キャッシュを引き継ぐ。検索アダプターが有効な場合は `news.enrich_events` で補完し、`fetcher.render` は `<`・`>`・`&` 等をエスケープした JSON を `page.html` に埋め込む。
+4. `season.daily_series` が月別データを 10 月 1 日から最後の観測日までの配列へ変換する。`events.detect` で注釈対象を検出し、`events.merge_cache` で期間と観測値が一致する既存キャッシュを引き継ぐ。
+
+   検索アダプターが有効な場合は `news.enrich_events` で補完する。`fetcher.render` は CSS と JavaScript、および `<`、`>`、`&` 等をエスケープした JSON を `page.html` に埋め込む。
 5. 取得、解析、HTML 生成がすべて成功した後にだけ、内容が変化した月別 JSON と注釈 JSON を書き出す。GitHub Actions ではその変更を `main` にコミットして push し、`_site/index.html` を Pages にデプロイする。
 
 前日を基準にするのは、月の 1 日にはその月の表がまだ気象庁のページに存在しないことがあり、取得すると解析がエラーになるためである。内容が同じ JSON は書き直さず、不要なコミットを避けている。
@@ -73,7 +78,7 @@ flowchart LR
 
 `fetcher.render` が HTML 内の `__DATA__` に埋め込む JSON は、`startYear`、`months`、`normals`、`daily`、`events` の 5 フィールドを持つ。`daily` は 10 月 1 日から最後の観測日までの配列で、間にある欠測の日は `season.daily_series` が `0` で埋める。
 
-平年値は `season.py` の `SAPPORO_MONTHLY_NORMALS_CM` に 1991 年から 2020 年の月別値 `(1, 30, 113, 137, 116, 74, 6)` を保持している。ブラウザ側の `page.html` は各月の平年値を日数で均等に割って累計する。月別平年値の合計は 477 cm であり、気象庁の年値 479 cm とは端数の丸めで 2 cm ずれる。
+平年値は `season.py` の `SAPPORO_MONTHLY_NORMALS_CM` に 1991 年から 2020 年の月別値 `(1, 30, 113, 137, 116, 74, 6)` を保持している。ブラウザ側の `page.js` は各月の平年値を日数で均等に割って累計する。月別平年値の合計は 477 cm であり、気象庁の年値 479 cm とは端数の丸めで 2 cm ずれる。
 
 ## 気象庁との連携
 

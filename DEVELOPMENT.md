@@ -46,7 +46,7 @@ curl -s "https://www.data.jma.go.jp/stats/etrn/view/daily_s1.php?prec_no=14&bloc
 
 ## 画面を確かめる
 
-`page.html` を修正したら、ページを書き出し直し、幅 1280px と 390px でスクリーンショットを撮って確認する。`chrome` の部分は、手元の Chrome か chrome-headless-shell のパスに置き換える。
+`page.html`、`page.css`、`page.js`、`snow.js` を修正したら、ページを書き出し直し、幅 1280px と 390px でスクリーンショットを撮って確認する。`chrome` の部分は、手元の Chrome か chrome-headless-shell のパスに置き換える。
 
 ```bash
 chrome --headless --no-sandbox --hide-scrollbars --virtual-time-budget=6000 --window-size=1280,1750 --screenshot=shot-1280.png file:///tmp/snowtally.html

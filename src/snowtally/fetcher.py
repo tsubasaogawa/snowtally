@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sys
 from calendar import monthrange
 from datetime import date, timedelta
@@ -9,7 +10,13 @@ from pathlib import Path
 
 from snowtally import events, jma, monthly, news, season
 
-PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
+SOURCE_DIR = Path(__file__).parent
+PAGE = (SOURCE_DIR / "page.html").read_text(encoding="utf-8")
+ASSETS = {
+    "__CSS__": (SOURCE_DIR / "page.css").read_text(encoding="utf-8"),
+    "__JS__": (SOURCE_DIR / "page.js").read_text(encoding="utf-8"),
+    "__SNOW_JS__": (SOURCE_DIR / "snow.js").read_text(encoding="utf-8"),
+}
 
 
 def _embed_json(data):
@@ -34,7 +41,12 @@ def render(start_year, daily, found_events=None):
         "daily": daily,
         "events": found_events,
     }
-    return PAGE.replace("__DATA__", _embed_json(data))
+    replacements = {**ASSETS, "__DATA__": _embed_json(data)}
+    return re.sub(
+        r"__CSS__|__JS__|__SNOW_JS__|__DATA__",
+        lambda match: replacements[match.group()],
+        PAGE,
+    )
 
 
 def build_page(today, data_dir=Path("data"), refresh_all=False, news_adapter=None):
