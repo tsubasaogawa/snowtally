@@ -129,7 +129,7 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
 .tip b { display: block; }
 .tip .key { width: calc(16 / 16 * 1rem); margin-right: var(--s1); vertical-align: middle; }
 .event-card {
-  position: absolute; z-index: 1; width: max-content; max-width: min(15rem, 100%);
+  position: static; width: auto; max-width: 100%; margin-top: var(--s2);
   padding: var(--s1) var(--s2); background: var(--white); color: var(--gray-800);
   border: 1px solid var(--gray-600); border-radius: calc(8 / 16 * 1rem);
   font-size: calc(14 / 16 * 1rem); line-height: 1.5; font-variant-numeric: tabular-nums;
@@ -175,6 +175,7 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
   .dads-heading[data-size="36"] { font-size: calc(36 / 16 * 1rem); line-height: 1.4; }
   .dads-heading[data-size="24"] { font-size: calc(24 / 16 * 1rem); }
   .ctl { flex: 1 1 calc(420 / 16 * 1rem); justify-content: flex-end; }
+  .event-card { position: absolute; z-index: 1; width: max-content; max-width: min(15rem, 100%); margin-top: 0; }
   .summary { flex-direction: row; }
   .summary > * { flex: 1 1 0; min-width: 0; }
 }
@@ -251,14 +252,14 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
   <section>
     <h2 class="dads-heading" data-size="24">出典と平年の計算</h2>
     <ul class="notes">
-      <li>気象庁「<a class="dads-link" href="https://www.data.jma.go.jp/stats/etrn/index.php">過去の気象データ検索<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>」の札幌の日別値と平年値を加工して作成した。値は毎日取り込んでいる。</li>
-      <li>平年の線は、1991 年から 2020 年の月別平年値を各月の日数で均等に割って足し上げた目安である。</li>
+      <li>気象庁「<a class="dads-link" href="https://www.data.jma.go.jp/stats/etrn/index.php">過去の気象データ検索<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>」の札幌の日別値と平年値を加工して作成</li>
+      <li>平年の線は、1991 年から 2020 年の月別平年値を各月の日数で均等に割って足し上げた目安である</li>
     </ul>
   </section>
 </main>
 
 <footer>
-  <p>&copy; 2026 Tsubasa Ogawa</p>
+  <p>&copy; 2026 <a class="dads-link" href="https://tsubasaogawa.me">Tsubasa Ogawa<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a></p>
   <a class="dads-link" href="https://github.com/tsubasaogawa/snowtally">GitHub<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>
 </footer>
 
@@ -302,8 +303,7 @@ const ymd = p => MONTHS[p.mi].y + '/' + String(MONTHS[p.mi].m).padStart(2, '0') 
 if (HAS_WINTER) {
   const p = days[LAST], diff = Math.round(p.winter - p.normal);
   const versus = diff > 0 ? '平年より ' + diff + ' cm 多い' : diff < 0 ? '平年より ' + -diff + ' cm 少ない' : '平年と等しい';
-  $('lead').textContent = ymd(p) + ' までの今冬の累計降雪量は ' + p.winter + ' cm で、' + versus
-    + '。平年はひと冬で ' + NORMAL_TOTAL + ' cm 降るので、今冬はその ' + Math.round(p.winter / NORMAL_TOTAL * 100) + '% にあたる。';
+  $('lead').textContent = ymd(p) + ' までの今冬の累計降雪量は ' + p.winter + ' cm で、' + versus;
   svg.setAttribute('aria-label', '札幌の累計降雪量の折れ線グラフ。今冬は ' + ymd(p) + ' までで ' + p.winter + ' cm、同じ日までの平年は約 '
     + Math.round(p.normal) + ' cm、平年のひと冬の合計は ' + NORMAL_TOTAL + ' cm');
   slider.max = LAST;
@@ -482,6 +482,12 @@ function showEvent(n) {
 }
 
 function positionEventCard(x, y) {
+  if (getComputedStyle(eventCard).position !== 'absolute') {
+    eventCard.style.left = '';
+    eventCard.style.top = '';
+    G.eventConnector.setAttribute('visibility', 'hidden');
+    return;
+  }
   const width = eventCard.offsetWidth, height = eventCard.offsetHeight, gap = 12;
   const clamp = (v, min, max) => Math.max(min, Math.min(v, Math.max(min, max)));
   const positions = [0, 1, 2, 3].flatMap(step => [

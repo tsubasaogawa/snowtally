@@ -38,8 +38,8 @@ def browser():
     return executable
 
 
-def render_result(browser, tmp_path, daily, script):
-    page = fetcher.render(2026, daily, [])
+def render_result(browser, tmp_path, daily, script, events=None, window_size=None):
+    page = fetcher.render(2026, daily, events or [])
     page = page.replace(
         '"normals": [1, 30, 113, 137, 116, 74, 6]',
         '"normals": [400, 0, 0, 0, 0, 0, 0]',
@@ -47,13 +47,16 @@ def render_result(browser, tmp_path, daily, script):
     page = page.replace("</body>", f"<script>{script}</script></body>")
     path = tmp_path / "page.html"
     path.write_text(page, encoding="utf-8")
+    args = [
+        browser, "--headless", "--no-sandbox", "--disable-gpu",
+        "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND",
+        f"--user-data-dir={tmp_path / 'profile'}", "--virtual-time-budget=3000",
+    ]
+    if window_size:
+        args.append(f"--window-size={window_size}")
+    args.extend(["--dump-dom", path.as_uri()])
     result = subprocess.run(
-        [
-            browser, "--headless", "--no-sandbox", "--disable-gpu",
-            "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND",
-            f"--user-data-dir={tmp_path / 'profile'}", "--virtual-time-budget=3000",
-            "--dump-dom", path.as_uri(),
-        ],
+        args,
         capture_output=True, text=True, check=True, timeout=30,
     )
     parser = ResultParser()
@@ -112,3 +115,71 @@ def test_consumption_chart_is_hidden_without_observations(browser, tmp_path):
         "document.body.dataset.testResult = JSON.stringify({hidden: $('consumption').hidden});",
     )
     assert result == {"hidden": True}
+
+
+SAMPLE_EVENT = [
+    {
+        "id": "2026-10-03",
+        "startDate": "2026-10-03",
+        "endDate": "2026-10-03",
+        "totalSnowfallCm": 27,
+        "peakDailySnowfallCm": 27,
+        "references": [
+            {
+                "url": "https://example.com/news-1",
+                "title": "大雪受けて札幌市が会議 排雪作業の前倒しも検討",
+                "publisher": "NHK",
+            },
+            {
+                "url": "https://example.com/news-2",
+                "title": "北海道で暴風雪、札幌駅と新千歳空港を結ぶ快速エアポートなど運休",
+                "publisher": "読売新聞",
+            },
+        ],
+    }
+]
+
+
+@pytest.mark.parametrize(
+    ("window_size", "expected_position", "expected_connector"),
+    [
+        ("390,900", "static", "hidden"),
+        ("1280,900", "absolute", "visible"),
+    ],
+)
+def test_event_card_layout_by_viewport(
+    browser, tmp_path, window_size, expected_position, expected_connector
+):
+    result = render_result(
+        browser,
+        tmp_path,
+        [0, 5, 27, 3],
+        """
+        const card = $('eventCard');
+        const chartRect = $('chart').getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        document.body.dataset.testResult = JSON.stringify({
+          hidden: card.hidden,
+          position: getComputedStyle(card).position,
+          leftStyle: card.style.left,
+          topStyle: card.style.top,
+          chartBottom: chartRect.bottom,
+          cardTop: cardRect.top,
+          markerVisibility: G.eventMarker.getAttribute('visibility'),
+          connectorVisibility: G.eventConnector.getAttribute('visibility'),
+        });
+        """,
+        events=SAMPLE_EVENT,
+        window_size=window_size,
+    )
+    assert result["hidden"] is False
+    assert result["position"] == expected_position
+    assert result["markerVisibility"] == "visible"
+    assert result["connectorVisibility"] == expected_connector
+    if expected_position == "static":
+        assert result["leftStyle"] == ""
+        assert result["topStyle"] == ""
+        assert result["cardTop"] >= result["chartBottom"]
+    else:
+        assert result["leftStyle"] != ""
+        assert result["topStyle"] != ""

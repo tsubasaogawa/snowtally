@@ -2,6 +2,10 @@
 
 snowtally は、気象庁の観測データから札幌の累計降雪量を可視化する静的サイトである。サーバーやデータベースは持たない。GitHub Actions が月別の観測値を `data/YYYY-MM.json` に保存し、Python 標準ライブラリだけで単一の HTML を生成して GitHub Pages に配信する。
 
+## 設計上の特徴
+
+一度取得した観測データは `data/` に保存し、次回以降の実行で再利用する。これにより、気象庁への再取得を未保存月や未完了月などに限り、外部サーバーへの負荷を抑える。過去月の訂正を反映するときは、`--refresh-all` で明示的に再取得する。
+
 ```mermaid
 flowchart LR
     JMA[気象庁 daily_s1.php] --> fetcher[snowtally.fetcher]
