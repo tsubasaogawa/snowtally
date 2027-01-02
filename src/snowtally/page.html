@@ -66,6 +66,7 @@ body {
   font-size: calc(17 / 16 * 1rem); font-weight: 400; line-height: 1.7; letter-spacing: 0.02em;
 }
 #snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+#fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
 main, footer { position: relative; z-index: 1; }
 main { max-width: calc(1024 / 16 * 1rem); margin: 0 auto; padding: var(--s3) var(--s2) var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
 p { margin: 0; }
@@ -86,14 +87,86 @@ footer { max-width: calc(1024 / 16 * 1rem); margin: 0 auto; padding: var(--s2); 
 .consumption h3 { margin: 0; font-size: calc(20 / 16 * 1rem); }
 .consumption p { font-size: calc(16 / 16 * 1rem); }
 .consumption-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+.consumption-percent { display: inline-block; transform-origin: left center; }
+.consumption-stage { position: relative; }
+.consumption-shimmer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; opacity: 0; }
+.consumption-shimmer::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%;
+  background: linear-gradient(90deg, transparent, var(--blue-200), transparent);
+  opacity: 0.9; transform: skewX(-22deg);
+}
 .consumption-marker { position: relative; height: calc(24 / 16 * 1rem); font-size: calc(14 / 16 * 1rem); }
 .consumption-marker span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.consumption-chart { height: calc(32 / 16 * 1rem); }
+.consumption-chart { height: calc(32 / 16 * 1rem); transform-origin: left center; }
 .consumption-track { fill: none; stroke: var(--gray-600); }
 .consumption-base { fill: var(--winter); }
 .consumption-excess { fill: var(--blue-900); }
 .consumption-line { stroke: var(--black); stroke-width: 2; }
 .consumption-scale { display: flex; justify-content: space-between; font-size: calc(14 / 16 * 1rem); font-variant-numeric: tabular-nums; }
+@keyframes consumption-punch {
+  0% { transform: scale(1, 1); }
+  18% { transform: scale(1.018, 1.24); }
+  40% { transform: scale(0.992, 0.92); }
+  62% { transform: scale(1.006, 1.07); }
+  82% { transform: scale(0.998, 0.985); }
+  100% { transform: scale(1, 1); }
+}
+@keyframes consumption-punch-excess {
+  0% { transform: translateX(0) scale(1, 1); }
+  14% { transform: translateX(4px) scale(1.028, 1.32); }
+  28% { transform: translateX(-4px) scale(0.986, 0.9); }
+  42% { transform: translateX(3px) scale(1.014, 1.16); }
+  58% { transform: translateX(-2px) scale(0.994, 0.95); }
+  76% { transform: translateX(1px) scale(1.005, 1.04); }
+  100% { transform: translateX(0) scale(1, 1); }
+}
+@keyframes consumption-shimmer {
+  0% { left: -40%; }
+  100% { left: 115%; }
+}
+@keyframes consumption-line-flash {
+  0% { stroke: var(--black); stroke-width: 2; }
+  30% { stroke: var(--yellow-300); stroke-width: 6; }
+  100% { stroke: var(--black); stroke-width: 2; }
+}
+@keyframes percent-pop {
+  0% { transform: scale(1); color: inherit; }
+  28% { transform: scale(1.32); color: var(--blue-900); }
+  58% { transform: scale(0.95); color: var(--blue-1000); }
+  100% { transform: scale(1); color: inherit; }
+}
+@keyframes percent-pop-excess {
+  0% { transform: scale(1); color: inherit; }
+  24% { transform: scale(1.42); color: var(--orange-800); }
+  50% { transform: scale(0.94); color: var(--blue-900); }
+  74% { transform: scale(1.1); color: var(--blue-1000); }
+  100% { transform: scale(1); color: inherit; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .consumption-stage.is-celebrate .consumption-chart {
+    animation: consumption-punch 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .consumption-stage.is-celebrate-excess .consumption-chart {
+    animation: consumption-punch-excess 660ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .consumption-stage.is-celebrate .consumption-shimmer,
+  .consumption-stage.is-celebrate-excess .consumption-shimmer {
+    opacity: 1;
+  }
+  .consumption-stage.is-celebrate .consumption-shimmer::after,
+  .consumption-stage.is-celebrate-excess .consumption-shimmer::after {
+    animation: consumption-shimmer 560ms ease-out forwards;
+  }
+  .consumption-line.is-cross {
+    animation: consumption-line-flash 420ms ease-out;
+  }
+  .consumption-percent.is-pop {
+    animation: percent-pop 500ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .consumption-percent.is-pop-excess {
+    animation: percent-pop-excess 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
 .notes { margin: 0; padding-left: 1.5em; max-width: 44em; }
 .key { flex: none; display: inline-block; width: calc(24 / 16 * 1rem); height: 0; border-top: 3px solid var(--winter); }
 .key.n { border-top-color: var(--normal); border-top-style: dashed; }
@@ -187,12 +260,13 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
   .consumption-line { stroke: CanvasText; }
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  #snow { display: none; }
+  #snow, #fx, .consumption-shimmer { display: none; }
 }
 </style>
 </head>
 <body>
 <canvas id="snow" aria-hidden="true"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
 <main>
   <header>
     <h1 class="dads-heading" data-size="36"><span>snowtally - 札幌の累計降雪量比較</span></h1>
@@ -229,14 +303,17 @@ svg .lab { fill: var(--gray-800); font-size: 16px; font-weight: 700; paint-order
       <div class="consumption" id="consumption">
         <h3>消化率</h3>
         <p>平年のひと冬の合計 <span id="consumptionNormal"></span> cm に対して</p>
-        <p class="consumption-value" id="consumptionValue"></p>
+        <p class="consumption-value" id="consumptionValue"><span id="consumptionDate"></span> まで <span class="consumption-percent" id="consumptionPercent"></span></p>
         <div class="consumption-marker" aria-hidden="true"><span id="consumptionMarker">100%</span></div>
-        <svg class="consumption-chart" id="consumptionChart" viewBox="0 0 1000 40" preserveAspectRatio="none" role="img">
-          <rect class="consumption-track" x="1" y="6" width="998" height="28" vector-effect="non-scaling-stroke"/>
-          <rect class="consumption-base" id="consumptionBase" x="1" y="6" height="28"/>
-          <rect class="consumption-excess" id="consumptionExcess" y="6" height="28" vector-effect="non-scaling-stroke"/>
-          <line class="consumption-line" id="consumptionLine" y1="0" y2="40" vector-effect="non-scaling-stroke"/>
-        </svg>
+        <div class="consumption-stage" id="consumptionStage">
+          <svg class="consumption-chart" id="consumptionChart" viewBox="0 0 1000 40" preserveAspectRatio="none" role="img">
+            <rect class="consumption-track" x="1" y="6" width="998" height="28" vector-effect="non-scaling-stroke"/>
+            <rect class="consumption-base" id="consumptionBase" x="1" y="6" height="28"/>
+            <rect class="consumption-excess" id="consumptionExcess" y="6" height="28" vector-effect="non-scaling-stroke"/>
+            <line class="consumption-line" id="consumptionLine" y1="0" y2="40" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <div class="consumption-shimmer" aria-hidden="true"></div>
+        </div>
         <div class="consumption-scale" aria-hidden="true"><span>0%</span><span id="consumptionMax"></span></div>
       </div>
     </div>
@@ -318,6 +395,7 @@ if (HAS_WINTER) {
 $('consumptionNormal').textContent = NORMAL_TOTAL;
 
 let G = null, current = LAST, announcedEvent = null;
+let phase = HAS_WINTER ? 'ready' : 'idle', introStarted = false, barRatio = 0, finalConsumptionMax = 125;
 function build() {
   const W = Math.max(300, plot.clientWidth), H = Math.round(Math.max(300, Math.min(460, W * 0.5)));
   const M = { l: 48, r: 20, t: 34, b: 40 };
@@ -363,10 +441,20 @@ function build() {
   hit.addEventListener('pointermove', hover);
   hit.addEventListener('pointerdown', hover);
   hit.addEventListener('pointerleave', () => { tip.hidden = true; G.cross.setAttribute('visibility', 'hidden'); });
-  if (HAS_WINTER) show(current);
+  if (HAS_WINTER) {
+    if (phase === 'trend' || phase === 'gap') {
+      renderTrend(current);
+      renderConsumption(0, days[LAST], 0, finalConsumptionMax, false);
+    } else if (phase === 'bar' || phase === 'hitstop') {
+      renderTrend(LAST);
+      renderConsumption(barRatio, days[LAST], days[LAST].winter, finalConsumptionMax, false);
+    } else {
+      show(current);
+    }
+  }
 }
 
-function show(n) {
+function renderTrend(n) {
   current = n;
   const p = days[n], w = p.winter, nm = p.normal, { x, y, path } = G;
   G.line.setAttribute('d', path(n, 'winter'));
@@ -384,21 +472,35 @@ function show(n) {
   const diff = Math.round(w - nm);
   $('vDiff').textContent = (diff > 0 ? '+' : '') + diff;
   $('vRatio').textContent = nm >= 5 ? Math.round(w / nm * 100) + '%' : '-';
-  const ratio = w / NORMAL_TOTAL * 100, rounded = Math.round(ratio);
-  const max = Math.max(125, Math.ceil(ratio / 25) * 25);
+  showEvent(n);
+}
+
+function renderConsumption(ratio, datePoint, winterCm, fixedMax, updateAria = true) {
+  const max = fixedMax != null ? fixedMax : Math.max(125, Math.ceil(ratio / 25) * 25);
+  const clamped = Math.max(0, Math.min(max, ratio));
+  const rounded = Math.round(ratio);
   const label = rounded + '%' + (rounded > 100 ? ' (+' + (rounded - 100) + '%)' : '');
   const marker = 1 + 998 * 100 / max;
-  $('consumptionValue').textContent = ymd(p) + ' まで ' + label;
-  $('consumptionChart').setAttribute('aria-label', ymd(p) + ' までの累計降雪量は ' + w
-    + ' cm、平年のひと冬の合計は ' + NORMAL_TOTAL + ' cm、消化率は ' + label);
-  $('consumptionBase').setAttribute('width', 998 * Math.min(ratio, 100) / max);
+  $('consumptionDate').textContent = ymd(datePoint);
+  $('consumptionPercent').textContent = label;
+  if (updateAria) {
+    $('consumptionChart').setAttribute('aria-label', ymd(datePoint) + ' までの累計降雪量は ' + winterCm
+      + ' cm、平年のひと冬の合計は ' + NORMAL_TOTAL + ' cm、消化率は ' + label);
+  }
+  $('consumptionBase').setAttribute('width', 998 * Math.min(clamped, 100) / max);
   $('consumptionExcess').setAttribute('x', marker);
-  $('consumptionExcess').setAttribute('width', 998 * Math.max(0, ratio - 100) / max);
+  $('consumptionExcess').setAttribute('width', 998 * Math.max(0, clamped - 100) / max);
   $('consumptionLine').setAttribute('x1', marker);
   $('consumptionLine').setAttribute('x2', marker);
   $('consumptionMarker').style.left = 'clamp(2ch, ' + (marker / 10) + '%, calc(100% - 2ch))';
   $('consumptionMax').textContent = max + '%';
-  showEvent(n);
+}
+
+function show(n) {
+  renderTrend(n);
+  const p = days[n];
+  barRatio = p.winter / NORMAL_TOTAL * 100;
+  renderConsumption(barRatio, p, p.winter);
 }
 
 function safeUrl(value) {
@@ -538,21 +640,308 @@ function hover(ev) {
   tip.style.top = Math.max(0, (ev.clientY - r.top) - 24) + 'px';
 }
 
-let raf = 0;
-function stop() { cancelAnimationFrame(raf); raf = 0; }
+const ANIM = { trendMs: 1650, gapMs: 160, barMs: 850, hitStopMs: 40, cleanupMs: 1200 };
+const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+const easeOutBackSoft = t => 1 + 2.1 * Math.pow(t - 1, 3) + 1.1 * Math.pow(t - 1, 2);
+const motionDisabled = () => matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches;
+
+const fxCanvas = $('fx');
+const fxCtx = fxCanvas ? fxCanvas.getContext('2d') : null;
+let fxRaf = 0, fxLast = 0, fxParticles = [], fxRings = [];
+
+function stopFx() {
+  cancelAnimationFrame(fxRaf);
+  fxRaf = 0;
+  fxParticles = [];
+  fxRings = [];
+  if (fxCtx) fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+}
+
+function drawCrystal(ctx, r) {
+  ctx.lineWidth = Math.max(1, r * 0.22);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -r);
+    ctx.stroke();
+    const b = r * 0.56, l = r * 0.28;
+    ctx.beginPath();
+    ctx.moveTo(0, -b);
+    ctx.lineTo(-l, -b - l * 0.65);
+    ctx.moveTo(0, -b);
+    ctx.lineTo(l, -b - l * 0.65);
+    ctx.stroke();
+  }
+}
+
+function launchCelebration(isExcess, targetRatio, max) {
+  if (!fxCtx || motionDisabled()) return;
+  const chartRect = $('consumptionChart').getBoundingClientRect();
+  const originX = chartRect.left + chartRect.width * Math.min(1, Math.max(0.02, targetRatio / max));
+  const originY = chartRect.top + chartRect.height / 2;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  fxCanvas.width = Math.round(innerWidth * dpr);
+  fxCanvas.height = Math.round(innerHeight * dpr);
+  fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const cs = getComputedStyle(document.documentElement);
+  const v = name => cs.getPropertyValue(name).trim();
+  const palette = isExcess
+    ? [v('--yellow-300'), v('--blue-900'), v('--winter'), v('--blue-200'), v('--orange-800')]
+    : [v('--winter'), v('--blue-900'), v('--blue-200'), v('--yellow-300')];
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const count = isExcess ? 104 : 60;
+  fxParticles = [];
+  for (let i = 0; i < count; i++) {
+    const angle = rand(-Math.PI, Math.PI);
+    const speed = rand(isExcess ? 120 : 90, isExcess ? 460 : 340);
+    const roll = Math.random();
+    const kind = roll < 0.24 ? 'crystal' : roll < 0.56 ? 'spark' : roll < 0.8 ? 'diamond' : 'dot';
+    fxParticles.push({
+      kind,
+      x: originX + rand(-6, 6),
+      y: originY + rand(-8, 8),
+      vx: Math.cos(angle) * speed + rand(15, 70),
+      vy: Math.sin(angle) * speed - rand(40, 120),
+      size: kind === 'crystal' ? rand(5, 9) : kind === 'spark' ? rand(8, 16) : rand(3, 6),
+      angle: rand(0, Math.PI * 2),
+      spin: rand(-6, 6),
+      life: 0,
+      maxLife: rand(0.65, isExcess ? 1.35 : 1.15),
+      color: palette[Math.floor(Math.random() * palette.length)],
+    });
+  }
+
+  fxRings = [
+    { x: originX, y: originY, r: 8, maxR: isExcess ? 130 : 96, delay: 0, life: 0, maxLife: 0.56, lw: isExcess ? 5 : 4, color: isExcess ? v('--yellow-300') : v('--winter') },
+    { x: originX, y: originY, r: 6, maxR: isExcess ? 185 : 138, delay: 0.08, life: 0, maxLife: 0.72, lw: 2.5, color: isExcess ? v('--blue-900') : v('--blue-200') },
+  ];
+  if (isExcess) {
+    fxRings.push({ x: originX, y: originY, r: 10, maxR: 230, delay: 0.16, life: 0, maxLife: 0.84, lw: 2, color: v('--winter') });
+  }
+
+  fxLast = performance.now();
+  const tickFx = now => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - fxLast) / 1000));
+    fxLast = now;
+    fxCtx.clearRect(0, 0, innerWidth, innerHeight);
+
+    fxRings = fxRings.filter(ring => {
+      if (ring.delay > 0) { ring.delay -= dt; return true; }
+      ring.life += dt;
+      if (ring.life >= ring.maxLife) return false;
+      const p = ring.life / ring.maxLife;
+      const e = easeOutCubic(p);
+      fxCtx.save();
+      fxCtx.globalAlpha = (1 - p) * 0.9;
+      fxCtx.strokeStyle = ring.color;
+      fxCtx.lineWidth = Math.max(0.5, ring.lw * (1 - p * 0.75));
+      fxCtx.beginPath();
+      fxCtx.arc(ring.x, ring.y, ring.r + (ring.maxR - ring.r) * e, 0, Math.PI * 2);
+      fxCtx.stroke();
+      fxCtx.restore();
+      return true;
+    });
+
+    fxParticles = fxParticles.filter(pt => {
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) return false;
+      const drag = Math.pow(0.18, dt);
+      pt.vx *= drag;
+      pt.vy = pt.vy * drag + 210 * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.angle += pt.spin * dt;
+      const alpha = Math.pow(1 - pt.life / pt.maxLife, 1.35);
+      fxCtx.save();
+      fxCtx.globalAlpha = alpha;
+      fxCtx.fillStyle = pt.color;
+      fxCtx.strokeStyle = pt.color;
+      fxCtx.translate(pt.x, pt.y);
+      if (pt.kind === 'crystal') {
+        fxCtx.rotate(pt.angle);
+        drawCrystal(fxCtx, pt.size);
+      } else if (pt.kind === 'spark') {
+        fxCtx.rotate(Math.atan2(pt.vy, pt.vx));
+        fxCtx.lineWidth = isExcess ? 2.6 : 2.1;
+        fxCtx.lineCap = 'round';
+        fxCtx.beginPath();
+        fxCtx.moveTo(-pt.size, 0);
+        fxCtx.lineTo(0, 0);
+        fxCtx.stroke();
+      } else if (pt.kind === 'diamond') {
+        fxCtx.rotate(pt.angle);
+        const s = pt.size;
+        fxCtx.beginPath();
+        fxCtx.moveTo(0, -s);
+        fxCtx.lineTo(s * 0.7, 0);
+        fxCtx.lineTo(0, s);
+        fxCtx.lineTo(-s * 0.7, 0);
+        fxCtx.closePath();
+        fxCtx.fill();
+      } else {
+        fxCtx.beginPath();
+        fxCtx.arc(0, 0, pt.size * 0.6, 0, Math.PI * 2);
+        fxCtx.fill();
+      }
+      fxCtx.restore();
+      return true;
+    });
+
+    fxRaf = (fxParticles.length || fxRings.length) ? requestAnimationFrame(tickFx) : 0;
+    if (!fxRaf) fxCtx.clearRect(0, 0, innerWidth, innerHeight);
+  };
+  fxRaf = requestAnimationFrame(tickFx);
+}
+
+let raf = 0, timerId = 0, cleanupTimerId = 0;
+function clearCelebrateClasses() {
+  const stage = $('consumptionStage'), pct = $('consumptionPercent'), line = $('consumptionLine');
+  if (stage) stage.classList.remove('is-celebrate', 'is-celebrate-excess');
+  if (pct) pct.classList.remove('is-pop', 'is-pop-excess');
+  if (line) line.classList.remove('is-cross');
+}
+
+function stop() {
+  cancelAnimationFrame(raf); raf = 0;
+  clearTimeout(timerId); timerId = 0;
+  clearTimeout(cleanupTimerId); cleanupTimerId = 0;
+  stopFx();
+  clearCelebrateClasses();
+  if (phase === 'trend' || phase === 'gap' || phase === 'bar' || phase === 'hitstop' || phase === 'replay') {
+    phase = 'done';
+  }
+}
+
+function triggerFinale(isExcess, targetRatio, max) {
+  phase = 'done';
+  const stage = $('consumptionStage'), pct = $('consumptionPercent');
+  if (stage) stage.classList.add(isExcess ? 'is-celebrate-excess' : 'is-celebrate');
+  if (pct) pct.classList.add(isExcess ? 'is-pop-excess' : 'is-pop');
+  launchCelebration(isExcess, targetRatio, max);
+  window.dispatchEvent(new CustomEvent('snowtally:burst', { detail: { excess: isExcess, intensity: isExcess ? 1.8 : 1 } }));
+  cleanupTimerId = setTimeout(() => { cleanupTimerId = 0; clearCelebrateClasses(); }, ANIM.cleanupMs);
+}
+
+function runTween(durationMs, onFrame, onDone) {
+  let finished = false;
+  const t0 = performance.now();
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    cancelAnimationFrame(raf); raf = 0;
+    clearTimeout(timerId); timerId = 0;
+    onDone();
+  };
+  const step = () => {
+    if (finished) return;
+    const k = Math.max(0, Math.min(1, (performance.now() - t0) / durationMs));
+    onFrame(k);
+    if (k < 1) {
+      raf = requestAnimationFrame(step);
+    } else {
+      finish();
+    }
+  };
+  timerId = setTimeout(finish, durationMs);
+  raf = requestAnimationFrame(step);
+}
+
+function playIntro() {
+  if (!HAS_WINTER || introStarted) return;
+  introStarted = true;
+  if (motionDisabled()) { phase = 'done'; slider.value = LAST; show(LAST); return; }
+
+  const lastPoint = days[LAST];
+  const targetRatio = lastPoint.winter / NORMAL_TOTAL * 100;
+  finalConsumptionMax = Math.max(125, Math.ceil(targetRatio / 25) * 25);
+  const isExcess = Math.round(targetRatio) > 100;
+
+  const startBarPhase = () => {
+    if (phase !== 'gap') return;
+    phase = 'bar';
+    let crossed100 = false;
+    runTween(
+      ANIM.barMs,
+      k => {
+        if (phase !== 'bar') return;
+        const eased = targetRatio > 0 ? Math.max(0, easeOutBackSoft(k)) : 0;
+        const r = targetRatio * eased;
+        barRatio = r;
+        if (targetRatio > 100 && !crossed100 && r >= 100) {
+          crossed100 = true;
+          $('consumptionLine').classList.add('is-cross');
+        }
+        renderConsumption(Math.min(targetRatio, r), lastPoint, lastPoint.winter, finalConsumptionMax, false);
+      },
+      () => {
+        if (phase !== 'bar') return;
+        if (targetRatio > 100 && !crossed100) {
+          crossed100 = true;
+          $('consumptionLine').classList.add('is-cross');
+        }
+        phase = 'hitstop';
+        barRatio = targetRatio;
+        renderConsumption(targetRatio, lastPoint, lastPoint.winter, finalConsumptionMax, false);
+        timerId = setTimeout(() => {
+          timerId = 0;
+          if (phase !== 'hitstop') return;
+          renderConsumption(targetRatio, lastPoint, lastPoint.winter, finalConsumptionMax, true);
+          triggerFinale(isExcess, targetRatio, finalConsumptionMax);
+        }, ANIM.hitStopMs);
+      }
+    );
+  };
+
+  phase = 'trend';
+  slider.value = 0;
+  renderTrend(0);
+  renderConsumption(0, lastPoint, 0, finalConsumptionMax, false);
+  if (LAST === 0) {
+    phase = 'gap';
+    timerId = setTimeout(startBarPhase, ANIM.gapMs);
+    return;
+  }
+  runTween(
+    ANIM.trendMs,
+    k => {
+      if (phase !== 'trend') return;
+      const n = Math.round(LAST * easeOutCubic(k));
+      if (n !== current) { slider.value = n; renderTrend(n); }
+    },
+    () => {
+      if (phase !== 'trend') return;
+      slider.value = LAST;
+      if (current !== LAST) renderTrend(LAST);
+      phase = 'gap';
+      timerId = setTimeout(startBarPhase, ANIM.gapMs);
+    }
+  );
+}
+
 slider.addEventListener('input', () => { stop(); show(+slider.value); });
 $('play').addEventListener('click', () => {
   stop();
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { slider.value = LAST; show(LAST); return; }
-  const DUR = 6000;
-  let t0 = null;
-  const step = now => {
-    if (t0 === null) t0 = now;
-    const k = Math.max(0, Math.min(1, (now - t0) / DUR)), n = Math.round(LAST * k);
-    slider.value = n; if (n !== current) show(n);
-    raf = k < 1 ? requestAnimationFrame(step) : 0;
-  };
-  raf = requestAnimationFrame(step);
+  if (motionDisabled()) { slider.value = LAST; show(LAST); return; }
+  phase = 'replay';
+  runTween(
+    6000,
+    k => {
+      if (phase !== 'replay') return;
+      const n = Math.round(LAST * k);
+      slider.value = n;
+      if (n !== current) show(n);
+    },
+    () => {
+      if (phase !== 'replay') return;
+      slider.value = LAST;
+      if (current !== LAST) show(LAST);
+      phase = 'done';
+    }
+  );
 });
 
 let rows = '<thead><tr><th>月</th><th>平年の月合計</th><th>平年の累計</th><th>今冬の月合計</th><th>今冬の累計</th></tr></thead><tbody>';
@@ -568,6 +957,7 @@ MONTHS.forEach(mo => {
 $('tbl').innerHTML = rows + '</tbody>';
 
 build();
+playIntro();
 let lastW = plot.clientWidth;
 new ResizeObserver(() => { if (plot.clientWidth !== lastW) { lastW = plot.clientWidth; build(); } }).observe(plot);
 </script>
@@ -751,14 +1141,20 @@ if (canvas && !matchMedia('(prefers-reduced-motion: reduce)').matches && !matchM
         for (const l of layers) l.mat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
       });
 
-      let raf = 0, last = performance.now(), elapsed = 0;
+      let raf = 0, last = performance.now(), elapsed = 0, burstBoost = 0;
+      addEventListener('snowtally:burst', ev => {
+        const power = ev.detail && typeof ev.detail.intensity === 'number' ? ev.detail.intensity : 1;
+        burstBoost = Math.max(burstBoost, power);
+      });
       const tick = (now) => {
         raf = requestAnimationFrame(tick);
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
         elapsed += dt;
-        // 北西の季節風の息づき（強弱のうねり）
-        const gust = 1 + 0.5 * Math.sin(elapsed * 0.23) + 0.25 * Math.sin(elapsed * 0.57);
+        burstBoost = Math.max(0, burstBoost - dt * 1.15);
+        // 北西の季節風の息づき（強弱のうねり）と着地時の突風
+        const gust = 1 + 0.5 * Math.sin(elapsed * 0.23) + 0.25 * Math.sin(elapsed * 0.57) + burstBoost * 3.4;
+        const speedMult = 1 + burstBoost * 1.5;
         for (const l of layers) {
           l.mat.uniforms.uTime.value = elapsed;
           const { pos, angle, spin, phase, vx, vy, count, swayAmp, swayFreq } = l;
@@ -767,8 +1163,8 @@ if (canvas && !matchMedia('(prefers-reduced-motion: reduce)').matches && !matchM
             const halfH = tanHalfFov * (CAM_Z - pos[p + 2]) + 16;
             const halfW = halfH * camera.aspect;
             pos[p] += (vx[i] * gust + Math.sin(elapsed * swayFreq + phase[i]) * swayAmp) * dt;
-            pos[p + 1] -= vy[i] * dt;
-            if (spin[i]) angle[i] += spin[i] * dt;
+            pos[p + 1] -= vy[i] * speedMult * dt;
+            if (spin[i]) angle[i] += spin[i] * (1 + burstBoost * 2.2) * dt;
             if (pos[p + 1] < -halfH) {
               pos[p + 1] = halfH;
               pos[p] = (Math.random() * 2 - 1) * halfW;
